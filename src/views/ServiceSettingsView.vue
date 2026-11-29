@@ -10,8 +10,8 @@ import MultiSelect from 'primevue/multiselect'
 import Dialog from 'primevue/dialog'
 import DataTable from 'primevue/datatable'
 import Column from 'primevue/column'
-import type { Complex, CreateServiceTypeDto, ServiceType, ServiceTypeName as ServiceTypeNameT } from '@/types'
-import { MeterReadingSource, ServiceBillingMode, ServiceTypeName } from '@/types'
+import type { Complex, CreateServiceTypeDto, Resident, ServiceType, ServiceTypeName as ServiceTypeNameT } from '@/types'
+import { MeterReadingSource, ResidentStatus, ServiceBillingMode, ServiceTypeName } from '@/types'
 import {
   createServiceType,
   deleteServiceType,
@@ -20,6 +20,7 @@ import {
   type ServiceTypeParams,
 } from '@/api/serviceTypes'
 import { getComplexes } from '@/api/complexes'
+import { getResidents } from '@/api/residents'
 import { getErrorMessage } from '@/api/client'
 import { usePagedList } from '@/composables/usePagedList'
 import { useNotify, useConfirmAction } from '@/composables/useNotify'
@@ -45,6 +46,9 @@ const notify = useNotify()
 const { ask } = useConfirmAction()
 const complexes = ref<Complex[]>([])
 const complexMap = ref<Record<string, string>>({})
+const residents = ref<Resident[]>([])
+const loadingResidents = ref(false)
+const suppressComplexWatch = ref(false)
 
 const lockedServiceTypeName = computed(
   () => route.meta.serviceTypeName as ServiceTypeNameT | undefined,
@@ -88,6 +92,8 @@ const form = reactive<CreateServiceTypeDto>({
   readingSource: MeterReadingSource.Manual,
   isActive: true,
   applicableMonths: [...allMonthValues],
+  applicableResidentIds: [],
+  freeResidentIds: [],
   complexId: '',
 })
 
@@ -95,6 +101,20 @@ const selectedMonths = computed({
   get: () => form.applicableMonths ?? [],
   set: (v: number[]) => {
     form.applicableMonths = v
+  },
+})
+
+const selectedApplicableResidents = computed({
+  get: () => form.applicableResidentIds ?? [],
+  set: (v: string[]) => {
+    form.applicableResidentIds = v
+  },
+})
+
+const selectedFreeResidents = computed({
+  get: () => form.freeResidentIds ?? [],
+  set: (v: string[]) => {
+    form.freeResidentIds = v
   },
 })
 
@@ -110,6 +130,10 @@ function clearMonths() {
   form.applicableMonths = []
 }
 
+function clearApplicableResidents() {
+  form.applicableResidentIds = []
+}
+
 function monthsLabel(row: ServiceType) {
   if (row.appliesToAllMonths || !row.applicableMonths?.length) return 'كل الأشهر'
   return row.applicableMonths
@@ -118,11 +142,28 @@ function monthsLabel(row: ServiceType) {
     .join('، ')
 }
 
+function residentsTargetLabel(row: ServiceType) {
+  if (row.billingMode !== ServiceBillingMode.Fixed) return '—'
+  const targeted = row.appliesToAllResidents || !row.applicableResidentIds?.length
+    ? 'كل الساكنين'
+    : `${row.applicableResidentIds.length} ساكن`
+  const freeCount = row.freeResidentIds?.length || 0
+  return freeCount > 0 ? `${targeted} · مجاني: ${freeCount}` : targeted
+}
+
 const complexOptions = computed(() =>
   asSelectOptions(complexes.value, (c) => c.nameAr || c.name || c.id),
 )
 
+const residentOptions = computed(() =>
+  asSelectOptions(
+    residents.value,
+    (r) => [r.customerName, r.unitNumber ? `وحدة ${r.unitNumber}` : null].filter(Boolean).join(' — ') || r.id,
+  ),
+)
+
 const isMetered = computed(() => form.billingMode === ServiceBillingMode.Metered)
+const showResidentTargeting = computed(() => !isMetered.value)
 
 function defaultUnitOfMeasure(name: ServiceTypeNameT) {
   if (name === ServiceTypeName.Electricity) return 'واط'
@@ -177,8 +218,41 @@ async function loadComplexes() {
   )
 }
 
+async function loadResidentsForComplex(complexId: string | null | undefined) {
+  if (!complexId) {
+    residents.value = []
+    return
+  }
+  loadingResidents.value = true
+  try {
+    const result = await getResidents({
+      ComplexId: complexId,
+      Page: 1,
+      PageSize: 500,
+      Status: ResidentStatus.Active,
+    })
+    residents.value = result.items ?? []
+  } catch (error) {
+    residents.value = []
+    notify.error(getErrorMessage(error))
+  } finally {
+    loadingResidents.value = false
+  }
+}
+
+watch(
+  () => form.complexId,
+  async (id, prev) => {
+    if (suppressComplexWatch.value || id === prev) return
+    form.applicableResidentIds = []
+    form.freeResidentIds = []
+    await loadResidentsForComplex(id)
+  },
+)
+
 function openCreate() {
   editingId.value = null
+  suppressComplexWatch.value = true
   Object.assign(form, {
     name: ServiceTypeName.Cleaning,
     displayName: 'نظافة',
@@ -189,14 +263,20 @@ function openCreate() {
     readingSource: MeterReadingSource.Manual,
     isActive: true,
     applicableMonths: [...allMonthValues],
+    applicableResidentIds: [],
+    freeResidentIds: [],
     complexId: auth.scopedComplexId || complexFilter.value || complexes.value[0]?.id || '',
   })
   applyLockedDefaults()
   dialogVisible.value = true
+  void loadResidentsForComplex(form.complexId).finally(() => {
+    suppressComplexWatch.value = false
+  })
 }
 
 function openEdit(row: ServiceType) {
   editingId.value = row.id
+  suppressComplexWatch.value = true
   Object.assign(form, {
     name: row.name,
     displayName: row.displayName,
@@ -210,9 +290,16 @@ function openEdit(row: ServiceType) {
       row.appliesToAllMonths || !row.applicableMonths?.length
         ? [...allMonthValues]
         : [...row.applicableMonths],
+    applicableResidentIds: row.appliesToAllResidents
+      ? []
+      : [...(row.applicableResidentIds || [])],
+    freeResidentIds: [...(row.freeResidentIds || [])],
     complexId: row.complexId,
   })
   dialogVisible.value = true
+  void loadResidentsForComplex(row.complexId).finally(() => {
+    suppressComplexWatch.value = false
+  })
 }
 
 async function save() {
@@ -230,12 +317,16 @@ async function save() {
   }
   saving.value = true
   try {
-    const payload = { ...form }
+    const payload: CreateServiceTypeDto = { ...form }
     if (payload.billingMode === ServiceBillingMode.Fixed) {
       payload.unitPrice = 0
       payload.unitOfMeasure = null
+      if (!payload.applicableResidentIds?.length) payload.applicableResidentIds = null
+      if (!payload.freeResidentIds?.length) payload.freeResidentIds = null
     } else {
       payload.fixedAmount = 0
+      payload.applicableResidentIds = null
+      payload.freeResidentIds = null
     }
     if (payload.applicableMonths && payload.applicableMonths.length >= 12) {
       payload.applicableMonths = null
@@ -351,6 +442,9 @@ onMounted(async () => {
         </Column>
         <Column header="الأشهر" style="min-width: 160px">
           <template #body="{ data }">{{ monthsLabel(data) }}</template>
+        </Column>
+        <Column header="الساكنين" style="min-width: 160px">
+          <template #body="{ data }">{{ residentsTargetLabel(data) }}</template>
         </Column>
         <Column header="طريقة الحساب" style="width: 140px" sortable>
           <template #body="{ data }">
@@ -481,6 +575,50 @@ onMounted(async () => {
           />
           <small class="field-hint">يمكن اختيار شهر واحد أو أكثر، أو «كل الأشهر».</small>
         </div>
+        <template v-if="showResidentTargeting">
+          <div class="field full">
+            <label>تطبيق على ساكنين محددين (اختياري)</label>
+            <div class="months-actions">
+              <Button
+                type="button"
+                size="small"
+                severity="secondary"
+                outlined
+                label="كل الساكنين"
+                @click="clearApplicableResidents"
+              />
+            </div>
+            <MultiSelect
+              v-model="selectedApplicableResidents"
+              :options="residentOptions"
+              option-label="label"
+              option-value="id"
+              placeholder="فارغ = كل الساكنين النشطين"
+              display="chip"
+              filter
+              :loading="loadingResidents"
+              append-to="body"
+              class="w-full"
+            />
+            <small class="field-hint">إن لم تحدد أحداً تُطبَّق الخدمة على جميع الساكنين النشطين.</small>
+          </div>
+          <div class="field full">
+            <label>استثناء ساكن (مجاني)</label>
+            <MultiSelect
+              v-model="selectedFreeResidents"
+              :options="residentOptions"
+              option-label="label"
+              option-value="id"
+              placeholder="ساكنون تصدر لهم فاتورة بمبلغ 0"
+              display="chip"
+              filter
+              :loading="loadingResidents"
+              append-to="body"
+              class="w-full"
+            />
+            <small class="field-hint">يُنشأ للساكن المستثنى فاتورة مجانية (مبلغ صفر) حتى لو لم يكن ضمن المستهدفين.</small>
+          </div>
+        </template>
         <div class="field checkbox-field">
           <Checkbox v-model="form.isActive" :binary="true" input-id="svc-active" />
           <label for="svc-active">خدمة نشطة</label>

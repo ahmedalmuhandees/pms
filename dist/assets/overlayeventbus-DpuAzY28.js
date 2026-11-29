@@ -1,0 +1,1 @@
+import{$ as e}from"./basecomponent-C-3BjSg4.js";var t=e();export{t};

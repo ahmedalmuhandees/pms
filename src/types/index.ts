@@ -1430,6 +1430,9 @@ export interface ServiceType {
   isActive: boolean
   applicableMonths: number[]
   appliesToAllMonths: boolean
+  applicableResidentIds: string[]
+  appliesToAllResidents: boolean
+  freeResidentIds: string[]
   complexId: string
   createdAt: string
 }
@@ -1445,6 +1448,10 @@ export interface CreateServiceTypeDto {
   isActive: boolean
   /** أشهر التطبيق 1–12. فارغ أو كل الأشهر = كل الأشهر */
   applicableMonths?: number[] | null
+  /** ساكنون مستهدفون. فارغ = كل الساكنين */
+  applicableResidentIds?: string[] | null
+  /** ساكنون مستثنون مجاناً (فاتورة بمبلغ 0) */
+  freeResidentIds?: string[] | null
   complexId: string
 }
 
