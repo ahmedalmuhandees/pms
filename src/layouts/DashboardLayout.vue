@@ -112,6 +112,12 @@ const allMenuGroups: MenuGroup[] = [
       },
       { path: '/users', label: 'المستخدمون', icon: 'pi pi-user', pageKey: 'users' },
       {
+        path: '/resident-package-transfer',
+        label: 'نقل باقات الساكنين',
+        icon: 'pi pi-sync',
+        pageKey: 'resident-package-transfer',
+      },
+      {
         kind: 'submenu',
         key: 'electricity',
         label: 'الكهرباء',
@@ -134,12 +140,6 @@ const allMenuGroups: MenuGroup[] = [
             label: 'تقارير الكهرباء',
             icon: 'pi pi-chart-bar',
             pageKey: 'electricity-reports',
-          },
-          {
-            path: '/resident-package-transfer',
-            label: 'نقل باقات الساكنين',
-            icon: 'pi pi-sync',
-            pageKey: 'resident-package-transfer',
           },
         ],
       },
