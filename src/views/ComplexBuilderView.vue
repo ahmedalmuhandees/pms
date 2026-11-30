@@ -2,6 +2,7 @@
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import Button from 'primevue/button'
+import Checkbox from 'primevue/checkbox'
 import InputNumber from 'primevue/inputnumber'
 import InputText from 'primevue/inputtext'
 import Select from 'primevue/select'
@@ -74,6 +75,7 @@ const structure = reactive<StructureConfig>({
   unitsPerFloor: 6,
   startFloor: 1,
   unitNumberingMode: 'perFloor',
+  manualUnitNumbering: false,
   manualUnitNumberSeed: '001',
   blockIndexOffset: 0,
   unitType: UnitType.Apartment,
@@ -109,7 +111,7 @@ const sampleUnitLabel = computed(() => {
   if (isHorizontal.value) {
     return horizontalUnitNumber(sampleBlockName.value, structure.unitNumberFrom || 1)
   }
-  if (structure.unitNumberingMode === 'manual') {
+  if (structure.manualUnitNumbering) {
     const { start, padWidth } = parseManualUnitSeed(structure.manualUnitNumberSeed)
     const seq = String(start).padStart(padWidth, '0')
     return `${sampleBuildingCode.value}-${structure.startFloor || 0}-${seq}`
@@ -123,15 +125,19 @@ const unitNumberingModeHint = computed(() => {
   const f0 = structure.startFloor || 0
   const f1 = f0 + 1
   const n = Math.max(1, structure.unitsPerFloor || 2)
-  if (structure.unitNumberingMode === 'continuous') {
-    return `${code}-${f0}-1 … ${code}-${f0}-${n} ثم ${code}-${f1}-${n + 1} …`
-  }
-  if (structure.unitNumberingMode === 'manual') {
+  const continuous = structure.unitNumberingMode === 'continuous'
+  if (structure.manualUnitNumbering) {
     const { start, padWidth } = parseManualUnitSeed(structure.manualUnitNumberSeed)
     const a = String(start).padStart(padWidth, '0')
     const b = String(start + n - 1).padStart(padWidth, '0')
-    const c = String(start + n).padStart(padWidth, '0')
-    return `${code}-${f0}-${a} … ${code}-${f0}-${b} ثم ${code}-${f1}-${c} …`
+    const c = String(continuous ? start + n : start).padStart(padWidth, '0')
+    if (continuous) {
+      return `يدوي + تسلسلي: ${code}-${f0}-${a} … ${code}-${f0}-${b} ثم ${code}-${f1}-${c} …`
+    }
+    return `يدوي + تصفير لكل طابق: ${code}-${f0}-${a} … ${code}-${f0}-${b} ثم ${code}-${f1}-${a} …`
+  }
+  if (continuous) {
+    return `${code}-${f0}-1 … ${code}-${f0}-${n} ثم ${code}-${f1}-${n + 1} …`
   }
   return mode?.example?.replaceAll('A1', code) ?? `${code}-${f0}-1 ثم ${code}-${f1}-1`
 })
@@ -806,6 +812,7 @@ function applyLayoutDefaults(horizontal: boolean) {
     structure.floorsPerBuilding = 4
     structure.unitsPerFloor = 6
     structure.unitNumberingMode = 'perFloor'
+    structure.manualUnitNumbering = false
     structure.unitType = UnitType.Apartment
     structure.area = 120
     structure.bedrooms = 3
@@ -1034,17 +1041,20 @@ onMounted(() => {
           />
           <small class="field-hint">{{ unitNumberingModeHint }}</small>
         </div>
-        <div v-if="!isHorizontal && structure.unitNumberingMode === 'manual'" class="field full">
-          <label>رقم بداية الوحدة (يدوي)</label>
+        <div v-if="!isHorizontal" class="field full checkbox-field">
+          <Checkbox v-model="structure.manualUnitNumbering" :binary="true" input-id="manual-unit-numbering" />
+          <label for="manual-unit-numbering">ترقيم يدوي (بداية مخصصة مع أصفار مثل 001)</label>
+        </div>
+        <div v-if="!isHorizontal && structure.manualUnitNumbering" class="field full">
+          <label>رقم بداية الوحدة</label>
           <InputText
             v-model="structure.manualUnitNumberSeed"
             placeholder="001"
             maxlength="16"
           />
           <small class="field-hint">
-            مثال: إدخال <strong>001</strong> يعطي
+            يُدمج مع وضع التسمية أعلاه. مثال:
             <strong>{{ sampleUnitLabel }}</strong>
-            ثم يتسلسل مع الإبقاء على الأصفار على كل الوحدات.
           </small>
         </div>
         <div class="field">
@@ -2333,6 +2343,16 @@ onMounted(() => {
   font-size: 0.8rem;
   color: var(--muted);
   font-weight: 700;
+}
+
+.checkbox-field {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.checkbox-field label {
+  margin: 0;
 }
 
 .field-hint {

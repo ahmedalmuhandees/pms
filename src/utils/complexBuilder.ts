@@ -129,9 +129,9 @@ export type BuilderLayout = 'vertical' | 'horizontal'
 /**
  * perFloor: يعيد الترقيم من 1 في كل طابق (A-0-1, A-0-2 ثم A-1-1, A-1-2)
  * continuous: يستمر الترقيم عبر طوابق المبنى (A-0-1, A-0-2 ثم A-1-3, A-1-4)
- * manual: رقم بداية يدوي مع أصفار بادئة (مثل 001) يُطبَّق تسلسلياً على كل الوحدات
+ * يمكن دمج أي وضع مع manualUnitNumbering (بداية يدوية + أصفار مثل 001)
  */
-export type UnitNumberingMode = 'perFloor' | 'continuous' | 'manual'
+export type UnitNumberingMode = 'perFloor' | 'continuous'
 export type UnitCountByUi = Record<UnitUi, number>
 
 export const UNIT_NUMBERING_MODE_OPTIONS = [
@@ -144,11 +144,6 @@ export const UNIT_NUMBERING_MODE_OPTIONS = [
     value: 'continuous' as const,
     label: 'تسلسلي عبر الطوابق',
     example: 'A1-0-1, A1-0-2 → A1-1-3, A1-1-4',
-  },
-  {
-    value: 'manual' as const,
-    label: 'يدوي',
-    example: 'A1-0-001, A1-0-002 → A1-1-003, A1-1-004',
   },
 ]
 
@@ -173,12 +168,14 @@ export interface StructureConfig {
   startFloor: number
   /**
    * تسمية أعداد الوحدات في الهيكل العمودي.
-   * perFloor = إعادة تصفير عند كل طابق | continuous = تسلسلي عبر الطوابق | manual = بداية يدوية مع أصفار
+   * perFloor = إعادة تصفير عند كل طابق | continuous = تسلسلي عبر الطوابق
    */
   unitNumberingMode: UnitNumberingMode
+  /** تفعيل الترقيم اليدوي (بداية مخصصة + أصفار) مع أي وضع أعلاه */
+  manualUnitNumbering: boolean
   /**
-   * بذرة الترقيم اليدوي (مثل 001) — تُستخدم عند unitNumberingMode = manual
-   * يُحفظ عرض الأصفار ويُزاد التسلسل على كل وحدات المبنى.
+   * بذرة الترقيم اليدوي (مثل 001) — تُستخدم عند manualUnitNumbering = true
+   * يُحفظ عرض الأصفار ويُدمج مع perFloor أو continuous.
    */
   manualUnitNumberSeed: string
   /** Continue naming after existing blocks (e.g. 2 → start at ج / C) */
@@ -555,9 +552,8 @@ export function buildStructurePreview(config: StructureConfig): StructurePreview
         buildings: blockBuildings,
       })
     } else {
-      const numberingMode = config.unitNumberingMode ?? 'perFloor'
-      const continuous = numberingMode === 'continuous'
-      const manual = numberingMode === 'manual'
+      const continuous = (config.unitNumberingMode ?? 'perFloor') === 'continuous'
+      const manual = Boolean(config.manualUnitNumbering)
       const manualSeed = parseManualUnitSeed(config.manualUnitNumberSeed)
       for (let g = 0; g < config.buildingsPerBlock; g++) {
         const buildingFloors: PreviewFloor[] = []
@@ -572,20 +568,20 @@ export function buildStructurePreview(config: StructureConfig): StructurePreview
         for (let f = 0; f < config.floorsPerBuilding; f++) {
           const floorNumber = config.startFloor + f
           const floorUnits: PreviewUnit[] = []
+          if (!continuous) runningSequence = 0
           for (let s = 0; s < order.length; s++) {
             const visualIndex = order[s]!
             const cell = cells[visualIndex]!
             let sequenceNumber: number
-            let padWidth: number | undefined
             if (manual) {
-              sequenceNumber = manualSeed.start + runningSequence
-              runningSequence++
-              padWidth = manualSeed.padWidth
+              sequenceNumber = manualSeed.start + (continuous ? runningSequence : s)
+              if (continuous) runningSequence++
             } else if (continuous) {
               sequenceNumber = ++runningSequence
             } else {
               sequenceNumber = s + 1
             }
+            const padWidth = manual ? manualSeed.padWidth : undefined
             floorUnits.push({
               unitNumber: unitNumber(blockIndex, g, floorNumber, sequenceNumber, code, padWidth),
               floorNumber,
