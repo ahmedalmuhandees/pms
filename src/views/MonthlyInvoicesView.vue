@@ -106,7 +106,7 @@ const excelColumnsHint = computed(() => {
   if (lockedServiceTypeName.value === ServiceTypeNameEnum.Water) {
     return 'اسم الساكن · رقم الوحدة · الشهر والسنة (MM/YYYY) · المتر المكعب المصروف · سعر المتر المكعب الواحد · المبلغ المراد دفعه'
   }
-  return 'اسم الساكن · رقم الوحدة · تاريخ قديم (MM/YYYY) · تاريخ جديد (MM/YYYY) · قراءة قديمة · قراءة جديدة · تسعير الواط'
+  return 'اسم الساكن · وحدة الساكن · تاريخ قديم (MM/YYYY) · تاريخ جديد (MM/YYYY) · قراءة قديمة · قراءة جديدة · تسعير الواط'
 })
 const excelDialogHeader = computed(() =>
   isAbsoluteUtility.value ? 'استيراد فواتير من Excel' : 'استيراد قراءات العداد من Excel',
@@ -1518,7 +1518,7 @@ onMounted(async () => {
           />
         </div>
         <div class="field">
-          <label>ملف Excel</label>
+          <label>ملف Excel (.xlsx)</label>
           <input
             ref="meterExcelInput"
             type="file"
@@ -1530,8 +1530,10 @@ onMounted(async () => {
           <small v-if="meterExcelFile">{{ meterExcelFile.name }}</small>
         </div>
         <div class="meter-hint">
-          اختر البناية ثم ارفع الملف. الأعمدة بالترتيب:
+          اختر البناية ثم ارفع ملف Excel. الأعمدة بالترتيب (الصف الأول عناوين):
           {{ excelColumnsHint }}
+          <br />
+          مثال تاريخ: 10/2026 و 11/2026 — المطابقة تتم برقم الوحدة للساكن النشط في البناية.
         </div>
       </div>
       <template #footer>
