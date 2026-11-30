@@ -50,6 +50,19 @@ function periodLabel(b: ServiceBill) {
   return `${months[(b.month || 1) - 1] || b.month} ${b.year}`
 }
 
+/** تاريخ أصل الخدمة من شهر القراءة القديمة — مثال: 11/2026 → نوفمبر 2026 */
+function serviceOriginLabel(b: ServiceBill) {
+  if (b.serviceOriginDate) {
+    const d = new Date(b.serviceOriginDate)
+    if (!Number.isNaN(d.getTime())) {
+      return `${months[d.getMonth()] || d.getMonth() + 1} ${d.getFullYear()}`
+    }
+  }
+  const origin = new Date(b.year, (b.month || 1) - 1, 1)
+  origin.setMonth(origin.getMonth() - 1)
+  return `${months[origin.getMonth()] || origin.getMonth() + 1} ${origin.getFullYear()}`
+}
+
 function paymentLabel(b: ServiceBill) {
   if (!b.paid) return '—'
   if (b.paymentMethod == null) return '—'
@@ -134,6 +147,7 @@ export function buildServiceInvoiceHtml(options: ServiceInvoicePrintOptions): st
         <td>${escapeHtml(it.residentName || residentName)}</td>
         <td class="num">${escapeHtml(it.unitNumber || unitNumber)}</td>
         <td>${escapeHtml(periodLabel(it))}</td>
+        <td>${escapeHtml(serviceOriginLabel(it))}</td>
         <td class="num">${amountHtml(it)}</td>
         <td class="num">${money(it.discount)}</td>
         <td class="num strong">${netHtml(it)}</td>
@@ -145,7 +159,7 @@ export function buildServiceInvoiceHtml(options: ServiceInvoicePrintOptions): st
 
   const emptyRow = rows.length
     ? ''
-    : `<tr><td colspan="9" class="empty">لا توجد بنود في هذه الفاتورة.</td></tr>`
+    : `<tr><td colspan="10" class="empty">لا توجد بنود في هذه الفاتورة.</td></tr>`
 
   const readingsSection = metered.length
     ? `<section class="block">
@@ -207,14 +221,14 @@ export function buildServiceInvoiceHtml(options: ServiceInvoicePrintOptions): st
           <table>
             <thead>
               <tr>
-                <th>الخدمة</th><th>الساكن</th><th>الوحدة</th><th>الفترة</th>
+                <th>الخدمة</th><th>الساكن</th><th>الوحدة</th><th>الفترة</th><th>تاريخ أصل الخدمة</th>
                 <th>المبلغ</th><th>الخصم</th><th>الصافي</th><th>الحالة</th><th>السداد</th>
               </tr>
             </thead>
             <tbody>${itemRows || emptyRow}</tbody>
             <tfoot>
               <tr>
-                <td colspan="6">الإجمالي</td>
+                <td colspan="7">الإجمالي</td>
                 <td class="num total">${money(total)}</td>
                 <td colspan="2" class="cur">${escapeHtml(currency)}</td>
               </tr>

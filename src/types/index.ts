@@ -1469,6 +1469,8 @@ export interface ServiceBill {
   discount: number
   netAmount: number
   isFree?: boolean
+  /** تاريخ أصل الخدمة من شهر القراءة القديمة (مثال: نوفمبر 2026) */
+  serviceOriginDate?: string | null
   dueDate: string
   paid: boolean
   paymentMethod?: PaymentMethod | null
@@ -1497,6 +1499,7 @@ export interface CreateServiceBillDto {
   amount?: number | null
   discount?: number
   dueDate?: string | null
+  serviceOriginDate?: string | null
   paid: boolean
   paymentMethod?: PaymentMethod | null
   readingSource: MeterReadingSource

@@ -329,6 +329,19 @@ function periodLabel(row: ServiceBill) {
   return `${labelOf(monthOptions, row.month)} ${row.year}`
 }
 
+/** تاريخ أصل الخدمة من شهر القراءة القديمة — مثال: 11/2026 → نوفمبر 2026 */
+function serviceOriginLabel(row: ServiceBill) {
+  if (row.serviceOriginDate) {
+    const d = new Date(row.serviceOriginDate)
+    if (!Number.isNaN(d.getTime())) {
+      return `${labelOf(monthOptions, d.getMonth() + 1)} ${d.getFullYear()}`
+    }
+  }
+  const origin = new Date(row.year, (row.month || 1) - 1, 1)
+  origin.setMonth(origin.getMonth() - 1)
+  return `${labelOf(monthOptions, origin.getMonth() + 1)} ${origin.getFullYear()}`
+}
+
 function paymentLabel(method?: PaymentMethod | null) {
   if (method == null) return '—'
   return labelOf(serviceBillPaymentOptions, method) || '—'
@@ -1036,6 +1049,9 @@ onMounted(async () => {
         </Column>
         <Column header="الفترة" style="width: 120px" sortable>
           <template #body="{ data }">{{ periodLabel(data) }}</template>
+        </Column>
+        <Column header="تاريخ أصل الخدمة" style="width: 140px" sortable>
+          <template #body="{ data }">{{ serviceOriginLabel(data) }}</template>
         </Column>
         <Column header="الصافي" style="width: 120px" sortable>
           <template #body="{ data }">
