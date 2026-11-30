@@ -37,6 +37,7 @@ export type PageKey =
   | 'electricity-invoices'
   | 'electricity-pricing'
   | 'electricity-reports'
+  | 'resident-package-transfer'
   | 'gas-invoices'
   | 'gas-pricing'
   | 'gas-reports'
@@ -101,6 +102,11 @@ export const PAGE_PERMISSION_GROUPS: PagePermissionGroup[] = [
       { key: 'electricity-invoices', label: 'فواتير الكهرباء', path: '/electricity-invoices' },
       { key: 'electricity-pricing', label: 'إعدادات تسعير الكهرباء', path: '/electricity-pricing' },
       { key: 'electricity-reports', label: 'تقارير الكهرباء', path: '/electricity-reports' },
+      {
+        key: 'resident-package-transfer',
+        label: 'نقل باقات الساكنين',
+        path: '/resident-package-transfer',
+      },
       { key: 'gas-invoices', label: 'فواتير الغاز', path: '/gas-invoices' },
       { key: 'gas-pricing', label: 'إعدادات تسعير الغاز', path: '/gas-pricing' },
       { key: 'gas-reports', label: 'تقارير الغاز', path: '/gas-reports' },

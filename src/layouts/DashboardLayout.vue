@@ -135,6 +135,12 @@ const allMenuGroups: MenuGroup[] = [
             icon: 'pi pi-chart-bar',
             pageKey: 'electricity-reports',
           },
+          {
+            path: '/resident-package-transfer',
+            label: 'نقل باقات الساكنين',
+            icon: 'pi pi-sync',
+            pageKey: 'resident-package-transfer',
+          },
         ],
       },
       {

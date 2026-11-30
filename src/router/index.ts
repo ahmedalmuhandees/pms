@@ -275,6 +275,17 @@ const appRoutes: RouteRecordRaw[] = [
           },
         },
         {
+          path: 'resident-package-transfer',
+          name: 'resident-package-transfer',
+          component: () => import('@/views/ResidentPackageTransferView.vue'),
+          meta: {
+            pageKey: 'resident-package-transfer',
+            serviceTypeName: 1,
+            pageTitle: 'نقل باقات الساكنين',
+            pageSubtitle: 'نقل ساكن من باقة كهرباء إلى أخرى اعتباراً من شهر محدد',
+          },
+        },
+        {
           path: 'gas-invoices',
           name: 'gas-invoices',
           component: () => import('@/views/MonthlyInvoicesView.vue'),
