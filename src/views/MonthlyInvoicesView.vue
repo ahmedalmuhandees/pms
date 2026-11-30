@@ -312,6 +312,7 @@ const billNetPreview = computed(() => {
 })
 
 function netOf(b: ServiceBill) {
+  if (b.isFree) return 0
   return Number(b.netAmount ?? b.amount - (b.discount || 0))
 }
 
@@ -1016,12 +1017,21 @@ onMounted(async () => {
         <Column header="الفترة" style="width: 120px" sortable>
           <template #body="{ data }">{{ periodLabel(data) }}</template>
         </Column>
-        <Column header="الصافي" style="width: 110px" sortable>
-          <template #body="{ data }">{{ formatMoney(netOf(data)) }}</template>
+        <Column header="الصافي" style="width: 120px" sortable>
+          <template #body="{ data }">
+            <div v-if="data.isFree" class="free-amt">
+              <span class="strike">{{ formatMoney(data.amount) }}</span>
+              <small>مجاني</small>
+            </div>
+            <span v-else>{{ formatMoney(netOf(data)) }}</span>
+          </template>
         </Column>
         <Column header="الحالة" style="width: 110px" sortable>
           <template #body="{ data }">
-            <Tag :value="data.paid ? 'مسدد' : 'غير مسدد'" :severity="data.paid ? 'success' : 'warn'" />
+            <Tag
+              :value="data.isFree ? 'مجاني' : data.paid ? 'مسدد' : 'غير مسدد'"
+              :severity="data.isFree ? 'info' : data.paid ? 'success' : 'warn'"
+            />
           </template>
         </Column>
         <Column header="السداد" style="width: 90px" sortable>
@@ -1610,6 +1620,24 @@ onMounted(async () => {
 
 .meter-lines-table {
   margin-top: 0.85rem;
+}
+
+.free-amt {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  line-height: 1.2;
+}
+
+.free-amt .strike {
+  text-decoration: line-through;
+  color: var(--muted, #64748b);
+}
+
+.free-amt small {
+  color: #0f766e;
+  font-weight: 700;
 }
 
 @media (max-width: 960px) {

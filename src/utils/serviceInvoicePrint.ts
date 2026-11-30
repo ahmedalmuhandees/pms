@@ -28,7 +28,22 @@ function money(v: number | null | undefined) {
 }
 
 function netOf(b: ServiceBill) {
+  if (b.isFree) return 0
   return Math.max(0, Number(b.amount || 0) - Number(b.discount || 0))
+}
+
+function amountHtml(b: ServiceBill) {
+  if (b.isFree) {
+    return `<div class="free-amt"><span class="strike">${money(b.amount)}</span><small>مجاني</small></div>`
+  }
+  return money(b.amount)
+}
+
+function netHtml(b: ServiceBill) {
+  if (b.isFree) {
+    return `<div class="free-amt"><span class="strike">${money(b.amount)}</span><small>مجاني</small></div>`
+  }
+  return money(netOf(b))
 }
 
 function periodLabel(b: ServiceBill) {
@@ -119,10 +134,10 @@ export function buildServiceInvoiceHtml(options: ServiceInvoicePrintOptions): st
         <td>${escapeHtml(it.residentName || residentName)}</td>
         <td class="num">${escapeHtml(it.unitNumber || unitNumber)}</td>
         <td>${escapeHtml(periodLabel(it))}</td>
-        <td class="num">${money(it.amount)}</td>
+        <td class="num">${amountHtml(it)}</td>
         <td class="num">${money(it.discount)}</td>
-        <td class="num strong">${money(netOf(it))}</td>
-        <td><span class="badge ${it.paid ? 'paid' : 'unpaid'}">${it.paid ? 'مسدد' : 'غير مسدد'}</span></td>
+        <td class="num strong">${netHtml(it)}</td>
+        <td><span class="badge ${it.isFree ? 'free' : it.paid ? 'paid' : 'unpaid'}">${it.isFree ? 'مجاني' : it.paid ? 'مسدد' : 'غير مسدد'}</span></td>
         <td>${escapeHtml(paymentLabel(it))}</td>
       </tr>`,
     )
@@ -321,6 +336,10 @@ export function buildServiceInvoiceHtml(options: ServiceInvoicePrintOptions): st
   }
   .badge.paid { background: var(--ok-bg); color: var(--ok); }
   .badge.unpaid { background: var(--bad-bg); color: var(--bad); }
+  .badge.free { background: #ecfdf5; color: #0f766e; }
+  .free-amt { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; line-height: 1.2; }
+  .free-amt .strike { text-decoration: line-through; color: #64748b; }
+  .free-amt small { color: #0f766e; font-weight: 700; }
   tfoot td {
     border-bottom: 0; border-top: 2px solid var(--ink);
     font-weight: 800; font-size: 12px; padding-top: 5px;

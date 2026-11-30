@@ -169,6 +169,7 @@ export interface ElectricityReportRow {
   amount: number
   discount: number
   netAmount: number
+  isFree?: boolean
   paid: boolean
   overdue: boolean
   readingSource: number

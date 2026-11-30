@@ -1468,6 +1468,7 @@ export interface ServiceBill {
   amount: number
   discount: number
   netAmount: number
+  isFree?: boolean
   dueDate: string
   paid: boolean
   paymentMethod?: PaymentMethod | null

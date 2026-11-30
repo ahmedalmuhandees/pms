@@ -266,16 +266,25 @@ function resetFilters() {
   void loadBuildings(filters.complexId).then(() => loadReport())
 }
 
-function paymentLabel(row: { paid: boolean; overdue: boolean }) {
+function paymentLabel(row: { paid: boolean; overdue: boolean; isFree?: boolean }) {
+  if (row.isFree) return 'مجاني'
   if (row.paid) return 'مدفوعة'
   if (row.overdue) return 'متأخرة'
   return 'غير مدفوعة'
 }
 
-function paymentSeverity(row: { paid: boolean; overdue: boolean }) {
+function paymentSeverity(row: { paid: boolean; overdue: boolean; isFree?: boolean }) {
+  if (row.isFree) return 'info'
   if (row.paid) return 'success'
   if (row.overdue) return 'danger'
   return 'warn'
+}
+
+function amountCellHtml(row: { amount: number; isFree?: boolean }) {
+  if (row.isFree) {
+    return `<div class="free-amt"><span class="strike">${formatMoney(row.amount)}</span><small>مجاني</small></div>`
+  }
+  return formatMoney(row.amount)
 }
 
 function exportExcel() {
@@ -310,9 +319,9 @@ function exportExcel() {
       r.reading,
       r.consumption,
       r.unitPrice,
-      r.amount,
+      r.isFree ? `${r.amount} (مجاني)` : r.amount,
       r.discount || 0,
-      r.netAmount,
+      r.isFree ? 0 : r.netAmount,
       paymentLabel(r),
     ].join(','),
   )
@@ -341,6 +350,9 @@ function printReport() {
     table{width:100%;border-collapse:collapse;font-size:12px}
     th,td{border:1px solid #e2e8f0;padding:6px 8px;text-align:right}
     th{background:#f8fafc}
+    .free-amt{display:flex;flex-direction:column;align-items:flex-start;gap:2px;line-height:1.2}
+    .free-amt .strike{text-decoration:line-through;color:#64748b}
+    .free-amt small{color:#0f766e;font-weight:700}
   </style></head><body>
   <h1>${pageTitle.value}</h1>
   <div class="meta">الفترة: ${filters.fromMonth}/${filters.fromYear} — ${filters.toMonth}/${filters.toYear}</div>
@@ -360,7 +372,7 @@ function printReport() {
       <td>${r.unitNumber || '—'}</td><td>${r.buildingName || '—'}</td><td>${r.residentName || '—'}</td>
       <td>${r.previousReadingDate || '—'}</td><td>${r.currentReadingDate || '—'}</td>
       <td>${r.previousReading}</td><td>${r.reading}</td><td>${r.consumption}</td>
-      <td>${r.unitPrice}</td><td>${formatMoney(r.amount)}</td><td>${formatMoney(r.discount || 0)}</td><td>${formatMoney(r.netAmount)}</td><td>${paymentLabel(r)}</td>
+      <td>${r.unitPrice}</td><td>${amountCellHtml(r)}</td><td>${formatMoney(r.discount || 0)}</td><td>${r.isFree ? amountCellHtml(r) : formatMoney(r.netAmount)}</td><td>${paymentLabel(r)}</td>
     </tr>`,
     )
     .join('')}
@@ -495,14 +507,26 @@ onMounted(async () => {
         <Column :header="unitPriceLabel" style="width: 90px">
           <template #body="{ data }">{{ data.unitPrice }}</template>
         </Column>
-        <Column header="قيمة الخدمة" style="width: 110px">
-          <template #body="{ data }">{{ formatMoney(data.amount) }}</template>
+        <Column header="قيمة الخدمة" style="width: 120px">
+          <template #body="{ data }">
+            <div v-if="data.isFree" class="free-amt">
+              <span class="strike">{{ formatMoney(data.amount) }}</span>
+              <small>مجاني</small>
+            </div>
+            <span v-else>{{ formatMoney(data.amount) }}</span>
+          </template>
         </Column>
         <Column header="مبلغ الخصم" style="width: 110px">
           <template #body="{ data }">{{ formatMoney(data.discount || 0) }}</template>
         </Column>
         <Column header="المبلغ بعد الخصم" style="width: 130px">
-          <template #body="{ data }">{{ formatMoney(data.netAmount) }}</template>
+          <template #body="{ data }">
+            <div v-if="data.isFree" class="free-amt">
+              <span class="strike">{{ formatMoney(data.amount) }}</span>
+              <small>مجاني</small>
+            </div>
+            <span v-else>{{ formatMoney(data.netAmount) }}</span>
+          </template>
         </Column>
         <Column header="حالة السداد" style="width: 110px">
           <template #body="{ data }">
@@ -664,5 +688,23 @@ onMounted(async () => {
   .charts-grid {
     grid-template-columns: 1fr;
   }
+}
+
+.free-amt {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  line-height: 1.2;
+}
+
+.free-amt .strike {
+  text-decoration: line-through;
+  color: var(--muted, #64748b);
+}
+
+.free-amt small {
+  color: #0f766e;
+  font-weight: 700;
 }
 </style>
