@@ -33,6 +33,7 @@ import {
   syncBlockNames,
   syncBuildingNames,
   UNIT_NUMBERING_MODE_OPTIONS,
+  parseManualUnitSeed,
   unitNumber,
   unitNumberTo,
   verticalFloorCells,
@@ -73,6 +74,7 @@ const structure = reactive<StructureConfig>({
   unitsPerFloor: 6,
   startFloor: 1,
   unitNumberingMode: 'perFloor',
+  manualUnitNumberSeed: '001',
   blockIndexOffset: 0,
   unitType: UnitType.Apartment,
   area: 120,
@@ -107,6 +109,11 @@ const sampleUnitLabel = computed(() => {
   if (isHorizontal.value) {
     return horizontalUnitNumber(sampleBlockName.value, structure.unitNumberFrom || 1)
   }
+  if (structure.unitNumberingMode === 'manual') {
+    const { start, padWidth } = parseManualUnitSeed(structure.manualUnitNumberSeed)
+    const seq = String(start).padStart(padWidth, '0')
+    return `${sampleBuildingCode.value}-${structure.startFloor || 0}-${seq}`
+  }
   return `${sampleBuildingCode.value}-${structure.startFloor || 1}-1`
 })
 
@@ -118,6 +125,13 @@ const unitNumberingModeHint = computed(() => {
   const n = Math.max(1, structure.unitsPerFloor || 2)
   if (structure.unitNumberingMode === 'continuous') {
     return `${code}-${f0}-1 … ${code}-${f0}-${n} ثم ${code}-${f1}-${n + 1} …`
+  }
+  if (structure.unitNumberingMode === 'manual') {
+    const { start, padWidth } = parseManualUnitSeed(structure.manualUnitNumberSeed)
+    const a = String(start).padStart(padWidth, '0')
+    const b = String(start + n - 1).padStart(padWidth, '0')
+    const c = String(start + n).padStart(padWidth, '0')
+    return `${code}-${f0}-${a} … ${code}-${f0}-${b} ثم ${code}-${f1}-${c} …`
   }
   return mode?.example?.replaceAll('A1', code) ?? `${code}-${f0}-1 ثم ${code}-${f1}-1`
 })
@@ -1019,6 +1033,19 @@ onMounted(() => {
             append-to="body"
           />
           <small class="field-hint">{{ unitNumberingModeHint }}</small>
+        </div>
+        <div v-if="!isHorizontal && structure.unitNumberingMode === 'manual'" class="field full">
+          <label>رقم بداية الوحدة (يدوي)</label>
+          <InputText
+            v-model="structure.manualUnitNumberSeed"
+            placeholder="001"
+            maxlength="16"
+          />
+          <small class="field-hint">
+            مثال: إدخال <strong>001</strong> يعطي
+            <strong>{{ sampleUnitLabel }}</strong>
+            ثم يتسلسل مع الإبقاء على الأصفار على كل الوحدات.
+          </small>
         </div>
         <div class="field">
           <label>نوع الوحدة الافتراضي</label>

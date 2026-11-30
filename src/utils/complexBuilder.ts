@@ -101,10 +101,27 @@ export function unitNumber(
   floorNumber: number,
   sequenceNumber: number,
   buildingCode?: string,
+  sequencePadWidth?: number,
 ): string {
   const prefix = buildingCode?.trim()
     || `${blockLatinCode(blockIndex)}${buildingIndex + 1}`
-  return `${prefix}-${floorNumber}-${sequenceNumber}`
+  const seq =
+    sequencePadWidth && sequencePadWidth > 0
+      ? String(sequenceNumber).padStart(sequencePadWidth, '0')
+      : String(sequenceNumber)
+  return `${prefix}-${floorNumber}-${seq}`
+}
+
+/** يحلل بذرة الترقيم اليدوي مثل "001" → بداية + عرض الأصفار */
+export function parseManualUnitSeed(raw: string | null | undefined): {
+  start: number
+  padWidth: number
+} {
+  const seed = (raw ?? '').trim() || '1'
+  const digits = seed.replace(/\D/g, '')
+  const start = Math.max(1, Number.parseInt(digits || '1', 10) || 1)
+  const padWidth = Math.max(digits.length || String(start).length, String(start).length)
+  return { start, padWidth }
 }
 
 export type SequenceDirection = 'clockwise' | 'counterclockwise' | 'manual'
@@ -112,8 +129,9 @@ export type BuilderLayout = 'vertical' | 'horizontal'
 /**
  * perFloor: يعيد الترقيم من 1 في كل طابق (A-0-1, A-0-2 ثم A-1-1, A-1-2)
  * continuous: يستمر الترقيم عبر طوابق المبنى (A-0-1, A-0-2 ثم A-1-3, A-1-4)
+ * manual: رقم بداية يدوي مع أصفار بادئة (مثل 001) يُطبَّق تسلسلياً على كل الوحدات
  */
-export type UnitNumberingMode = 'perFloor' | 'continuous'
+export type UnitNumberingMode = 'perFloor' | 'continuous' | 'manual'
 export type UnitCountByUi = Record<UnitUi, number>
 
 export const UNIT_NUMBERING_MODE_OPTIONS = [
@@ -126,6 +144,11 @@ export const UNIT_NUMBERING_MODE_OPTIONS = [
     value: 'continuous' as const,
     label: 'تسلسلي عبر الطوابق',
     example: 'A1-0-1, A1-0-2 → A1-1-3, A1-1-4',
+  },
+  {
+    value: 'manual' as const,
+    label: 'يدوي',
+    example: 'A1-0-001, A1-0-002 → A1-1-003, A1-1-004',
   },
 ]
 
@@ -150,9 +173,14 @@ export interface StructureConfig {
   startFloor: number
   /**
    * تسمية أعداد الوحدات في الهيكل العمودي.
-   * perFloor = إعادة تصفير عند كل طابق | continuous = تسلسلي عبر الطوابق
+   * perFloor = إعادة تصفير عند كل طابق | continuous = تسلسلي عبر الطوابق | manual = بداية يدوية مع أصفار
    */
   unitNumberingMode: UnitNumberingMode
+  /**
+   * بذرة الترقيم اليدوي (مثل 001) — تُستخدم عند unitNumberingMode = manual
+   * يُحفظ عرض الأصفار ويُزاد التسلسل على كل وحدات المبنى.
+   */
+  manualUnitNumberSeed: string
   /** Continue naming after existing blocks (e.g. 2 → start at ج / C) */
   blockIndexOffset: number
   unitType: UnitType
@@ -527,7 +555,10 @@ export function buildStructurePreview(config: StructureConfig): StructurePreview
         buildings: blockBuildings,
       })
     } else {
-      const continuous = (config.unitNumberingMode ?? 'perFloor') === 'continuous'
+      const numberingMode = config.unitNumberingMode ?? 'perFloor'
+      const continuous = numberingMode === 'continuous'
+      const manual = numberingMode === 'manual'
+      const manualSeed = parseManualUnitSeed(config.manualUnitNumberSeed)
       for (let g = 0; g < config.buildingsPerBlock; g++) {
         const buildingFloors: PreviewFloor[] = []
         const cells = verticalFloorCells(config.unitsPerFloor)
@@ -544,9 +575,19 @@ export function buildStructurePreview(config: StructureConfig): StructurePreview
           for (let s = 0; s < order.length; s++) {
             const visualIndex = order[s]!
             const cell = cells[visualIndex]!
-            const sequenceNumber = continuous ? ++runningSequence : s + 1
+            let sequenceNumber: number
+            let padWidth: number | undefined
+            if (manual) {
+              sequenceNumber = manualSeed.start + runningSequence
+              runningSequence++
+              padWidth = manualSeed.padWidth
+            } else if (continuous) {
+              sequenceNumber = ++runningSequence
+            } else {
+              sequenceNumber = s + 1
+            }
             floorUnits.push({
-              unitNumber: unitNumber(blockIndex, g, floorNumber, sequenceNumber, code),
+              unitNumber: unitNumber(blockIndex, g, floorNumber, sequenceNumber, code, padWidth),
               floorNumber,
               unitUi: cell.unitUi,
               sequenceNumber,
