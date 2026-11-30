@@ -1234,7 +1234,8 @@ onMounted(async () => {
               v-model="billForm.previousReading"
               :min="0"
               :min-fraction-digits="0"
-              :max-fraction-digits="2"
+              :max-fraction-digits="6"
+              :use-grouping="false"
             />
           </div>
           <div class="field">
@@ -1243,7 +1244,8 @@ onMounted(async () => {
               v-model="billForm.reading"
               :min="0"
               :min-fraction-digits="0"
-              :max-fraction-digits="2"
+              :max-fraction-digits="6"
+              :use-grouping="false"
             />
           </div>
           <div class="field">
@@ -1253,6 +1255,7 @@ onMounted(async () => {
               :min="0"
               :min-fraction-digits="0"
               :max-fraction-digits="4"
+              :use-grouping="false"
             />
           </div>
           <div class="field">
@@ -1476,7 +1479,8 @@ onMounted(async () => {
               v-model="meterLineReadings[data.residentId]"
               :min="0"
               :min-fraction-digits="0"
-              :max-fraction-digits="2"
+              :max-fraction-digits="6"
+              :use-grouping="false"
               class="w-full"
             />
           </template>
