@@ -662,7 +662,9 @@ onMounted(async () => {
               append-to="body"
               class="w-full"
             />
-            <small class="field-hint">يُنشأ للساكن المستثنى فاتورة مجانية (مبلغ صفر) حتى لو لم يكن ضمن المستهدفين.</small>
+            <small class="field-hint">
+              نفس مبلغ الباقة يُعرض لهذا الساكن مشطوباً مع وسم «مجاني». عند الحفظ تُزامَن فواتير الأشهر الموجودة تلقائياً.
+            </small>
           </div>
         </template>
         <div class="field checkbox-field">

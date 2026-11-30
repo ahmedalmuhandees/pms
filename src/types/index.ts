@@ -1513,6 +1513,8 @@ export interface GenerateFixedServiceBillsDto {
   month: number
   year: number
   serviceTypeId?: string | null
+  /** عند التوليد من صفحات الكهرباء/الغاز/المياه */
+  serviceTypeName?: ServiceTypeName | null
 }
 
 export interface PayMonthlyInvoiceDto {

@@ -263,6 +263,14 @@ const isMeteredAdd = computed(
   () => selectedService.value?.billingMode === ServiceBillingMode.Metered,
 )
 
+/** الساكن المختار ضمن FreeResidentIds لنفس الباقة الثابتة */
+const isFreeAdd = computed(() => {
+  const service = selectedService.value
+  const residentId = billForm.residentId
+  if (!service || !residentId || service.billingMode !== ServiceBillingMode.Fixed) return false
+  return (service.freeResidentIds || []).some((id) => id === residentId)
+})
+
 /** إدخال عداد جماعي (Excel/مباشر) فقط عندما تكون التسعيرة حسب العداد وليست ثابتة أو Api */
 const showMeterBulkEntry = computed(() => {
   if (!isServiceLocked.value) return false
@@ -307,6 +315,7 @@ function applyLockedServiceFilter() {
 }
 
 const billNetPreview = computed(() => {
+  if (isFreeAdd.value) return 0
   const amount = isMeteredAdd.value ? meterAddAmount.value : Number(billForm.amount || 0)
   return Math.max(0, amount - Number(billForm.discount || 0))
 })
@@ -340,6 +349,15 @@ watch(
     } else {
       billForm.amount = Number(service.fixedAmount || 0)
     }
+  },
+)
+
+watch(
+  () => [billForm.residentId, billForm.serviceTypeId] as const,
+  () => {
+    const service = selectedService.value
+    if (!service || service.billingMode !== ServiceBillingMode.Fixed) return
+    billForm.amount = Number(service.fixedAmount || 0)
   },
 )
 
@@ -885,6 +903,8 @@ onMounted(async () => {
   }
   if (complexFilter.value) setFilter('ComplexId', complexFilter.value)
   applyLockedServiceFilter()
+  const complexId = complexFilter.value || auth.scopedComplexId || complexes.value[0]?.id
+  if (complexId) await loadServiceTypes(complexId)
   await reloadAll()
 })
 </script>
@@ -1230,17 +1250,31 @@ onMounted(async () => {
         </template>
         <template v-else>
           <div class="field">
-            <label>المبلغ لكل شهر (تلقائي)</label>
-            <InputNumber v-model="billForm.amount" :min="0" :min-fraction-digits="0" :max-fraction-digits="2" />
+            <label>المبلغ لكل شهر (من الباقة)</label>
+            <div v-if="isFreeAdd" class="free-amt">
+              <span class="strike">{{ formatMoney(billForm.amount) }}</span>
+              <small>مجاني لهذا الساكن</small>
+            </div>
+            <InputNumber
+              v-else
+              v-model="billForm.amount"
+              :min="0"
+              :min-fraction-digits="0"
+              :max-fraction-digits="2"
+            />
           </div>
         </template>
-        <div class="field">
+        <div v-if="!isFreeAdd" class="field">
           <label>الخصم</label>
           <InputNumber v-model="billForm.discount" :min="0" :min-fraction-digits="0" :max-fraction-digits="2" />
         </div>
         <div class="field">
           <label>الصافي</label>
-          <div class="net-box">{{ formatMoney(billNetPreview) }}</div>
+          <div v-if="isFreeAdd" class="free-amt">
+            <span class="strike">{{ formatMoney(billForm.amount) }}</span>
+            <small>مجاني</small>
+          </div>
+          <div v-else class="net-box">{{ formatMoney(billNetPreview) }}</div>
         </div>
         <div class="field">
           <label>طريقة السداد</label>
