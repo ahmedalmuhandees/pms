@@ -1,5 +1,6 @@
 import { createRouter, createWebHistory, type RouteRecordRaw } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
+import { useComplexBrandStore } from '@/stores/complexBrand'
 import { resolveComplexFromLocation } from '@/config/complexes'
 import { isStaleChunkError, reloadOnStaleChunk } from '@/utils/staleChunkReload'
 import { pathToPageKey } from '@/utils/pagePermissions'
@@ -27,6 +28,12 @@ const landingRoutes: RouteRecordRaw[] = [
 ]
 
 const appRoutes: RouteRecordRaw[] = [
+    {
+      path: '/complex-not-found',
+      name: 'complex-not-found',
+      component: () => import('@/views/ComplexNotFoundView.vue'),
+      meta: { public: true, portalDenied: true },
+    },
     {
       path: '/login',
       name: 'login',
@@ -252,7 +259,7 @@ const appRoutes: RouteRecordRaw[] = [
             pageKey: 'electricity-pricing',
             serviceTypeName: 1,
             pageTitle: 'إعدادات تسعير الكهرباء',
-            pageSubtitle: 'طريقة الحساب وسعر الواط وخدمة الكهرباء للمجمع',
+            pageSubtitle: 'نوع الفوترة (ثابتة / يدوي / Api) وتسعيرة الكهرباء للمجمع',
             addLabel: 'إضافة تسعير كهرباء',
           },
         },
@@ -287,7 +294,7 @@ const appRoutes: RouteRecordRaw[] = [
             pageKey: 'gas-pricing',
             serviceTypeName: 4,
             pageTitle: 'إعدادات تسعير الغاز',
-            pageSubtitle: 'طريقة الحساب وسعر اللتر وخدمة الغاز للمجمع',
+            pageSubtitle: 'نوع الفوترة (ثابتة / يدوي / Api) وتسعيرة الغاز للمجمع',
             addLabel: 'إضافة تسعير غاز',
           },
         },
@@ -322,7 +329,7 @@ const appRoutes: RouteRecordRaw[] = [
             pageKey: 'water-pricing',
             serviceTypeName: 2,
             pageTitle: 'إعدادات تسعير المياه',
-            pageSubtitle: 'طريقة الحساب وسعر المتر المكعب وخدمة المياه للمجمع',
+            pageSubtitle: 'نوع الفوترة (ثابتة / يدوي / Api) وتسعيرة المياه للمجمع',
             addLabel: 'إضافة تسعير مياه',
           },
         },
@@ -444,8 +451,30 @@ const router = createRouter({
 
 router.beforeEach((to) => {
   const auth = useAuthStore()
+  const brand = useComplexBrandStore()
   const residentOnly = to.matched.some((r) => r.meta.residentOnly)
   const staffOnly = to.matched.some((r) => r.meta.staffOnly)
+
+  // جلسة مجمع ≠ مسار البوابة → 404 فقط (لا نسرّب هوية المجمع الصحيح)
+  if (brand.portalAccessDenied && to.name !== 'complex-not-found') {
+    return { name: 'complex-not-found' }
+  }
+
+  if (
+    !brand.portalAccessDenied &&
+    auth.isAuthenticated &&
+    !auth.isSuperAdmin &&
+    brand.portalLoaded &&
+    brand.complexId &&
+    auth.user?.complexId
+  ) {
+    const userCid = auth.user.complexId.trim().toLowerCase()
+    const portalCid = brand.complexId.trim().toLowerCase()
+    if (userCid && portalCid && userCid !== portalCid) {
+      brand.markAccessDenied()
+      return { name: 'complex-not-found' }
+    }
+  }
 
   if (to.meta.public) {
     if (auth.isAuthenticated && (to.name === 'login' || to.name === 'resident-login')) {

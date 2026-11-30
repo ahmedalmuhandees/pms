@@ -28,10 +28,13 @@ import {
   asSelectOptions,
   formatMoney,
   labelOf,
+  labelUtilityBillingType,
   meterReadingSourceOptions,
   monthOptions,
   serviceBillingModeOptions,
   serviceTypeNameOptions,
+  utilityBillingTypeOptions,
+  type UtilityBillingType,
 } from '@/utils/enums'
 import PageHeader from '@/components/PageHeader.vue'
 import FilterBar from '@/components/FilterBar.vue'
@@ -165,6 +168,32 @@ const residentOptions = computed(() =>
 const isMetered = computed(() => form.billingMode === ServiceBillingMode.Metered)
 const showResidentTargeting = computed(() => !isMetered.value)
 
+/** لصفحات الكهرباء/الغاز/المياه: ثابتة | يدوي | Api */
+const utilityBillingType = computed<UtilityBillingType>({
+  get() {
+    if (form.billingMode === ServiceBillingMode.Fixed) return 'fixed'
+    if (form.readingSource === MeterReadingSource.Api) return 'api'
+    return 'manual'
+  },
+  set(v) {
+    if (v === 'fixed') {
+      form.billingMode = ServiceBillingMode.Fixed
+      form.unitPrice = 0
+      form.unitOfMeasure = null
+      form.readingSource = MeterReadingSource.Manual
+    } else {
+      form.billingMode = ServiceBillingMode.Metered
+      form.fixedAmount = 0
+      form.readingSource = v === 'api' ? MeterReadingSource.Api : MeterReadingSource.Manual
+      form.applicableResidentIds = []
+      form.freeResidentIds = []
+      if (!form.unitOfMeasure) {
+        form.unitOfMeasure = defaultUnitOfMeasure(form.name)
+      }
+    }
+  },
+})
+
 function defaultUnitOfMeasure(name: ServiceTypeNameT) {
   if (name === ServiceTypeName.Electricity) return 'واط'
   if (name === ServiceTypeName.Gas) return 'لتر'
@@ -185,9 +214,11 @@ function applyLockedDefaults() {
   if (locked == null) return
   form.name = locked
   form.displayName = labelOf(serviceTypeNameOptions, locked)
+  // افتراضي: يدوي (حسب العداد) — يمكن للمستخدم اختيار ثابتة أو Api
   form.billingMode = ServiceBillingMode.Metered
   form.unitOfMeasure = defaultUnitOfMeasure(locked)
   form.readingSource = MeterReadingSource.Manual
+  form.fixedAmount = 0
 }
 
 watch(
@@ -432,7 +463,10 @@ onMounted(async () => {
           <template #body="{ data }">{{ labelOf(serviceTypeNameOptions, data.name) }}</template>
         </Column>
         <Column header="نوع الفوترة" style="width: 120px" sortable>
-          <template #body="{ data }">{{ labelOf(serviceBillingModeOptions, data.billingMode) }}</template>
+          <template #body="{ data }">
+            <span v-if="isServiceLocked">{{ labelUtilityBillingType(data) }}</span>
+            <span v-else>{{ labelOf(serviceBillingModeOptions, data.billingMode) }}</span>
+          </template>
         </Column>
         <Column header="المبلغ / السعر" style="width: 140px" sortable>
           <template #body="{ data }">
@@ -446,7 +480,7 @@ onMounted(async () => {
         <Column header="الساكنين" style="min-width: 160px">
           <template #body="{ data }">{{ residentsTargetLabel(data) }}</template>
         </Column>
-        <Column header="طريقة الحساب" style="width: 140px" sortable>
+        <Column v-if="!isServiceLocked" header="مصدر القراءة" style="width: 140px" sortable>
           <template #body="{ data }">
             {{ data.billingMode === ServiceBillingMode.Metered ? labelOf(meterReadingSourceOptions, data.readingSource) : '—' }}
           </template>
@@ -493,7 +527,18 @@ onMounted(async () => {
           <label>اسم الخدمة</label>
           <InputText v-model="form.displayName" />
         </div>
-        <div v-if="!isServiceLocked" class="field">
+        <div v-if="isServiceLocked" class="field">
+          <label>نوع الفوترة</label>
+          <Select
+            v-model="utilityBillingType"
+            :options="utilityBillingTypeOptions"
+            option-label="label"
+            option-value="value"
+            checkmark
+            append-to="body"
+          />
+        </div>
+        <div v-else class="field">
           <label>نوع الفوترة</label>
           <Select
             v-model="form.billingMode"
@@ -519,7 +564,8 @@ onMounted(async () => {
         </div>
         <div v-if="!isMetered" class="field">
           <label>المبلغ الثابت</label>
-          <InputNumber v-model="form.fixedAmount" :min="0" />
+          <InputNumber v-model="form.fixedAmount" :min="0" :min-fraction-digits="0" :max-fraction-digits="2" />
+          <small v-if="isServiceLocked" class="field-hint">مبلغ شهري ثابت بدون قراءات عداد.</small>
         </div>
         <template v-else>
           <div class="field">
@@ -530,8 +576,8 @@ onMounted(async () => {
             <label>وحدة القياس</label>
             <InputText v-model="form.unitOfMeasure" placeholder="واط / لتر / م³" />
           </div>
-          <div class="field">
-            <label>طريقة الحساب</label>
+          <div v-if="!isServiceLocked" class="field">
+            <label>مصدر القراءة</label>
             <Select
               v-model="form.readingSource"
               :options="meterReadingSourceOptions"

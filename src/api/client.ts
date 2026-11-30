@@ -1,9 +1,11 @@
 import axios from 'axios'
 import type { ApiResponse } from '@/types'
+import { resolveComplexFromLocation } from '@/config/complexes'
 import { translateMessage } from '@/utils/enums'
 
 const TOKEN_KEY = 'pms_token'
 const AUTH_KIND_KEY = 'pms_auth_kind'
+const portalSlug = resolveComplexFromLocation().slug
 
 export function getStoredToken(): string | null {
   return localStorage.getItem(TOKEN_KEY)
@@ -38,6 +40,11 @@ apiClient.interceptors.request.use((config) => {
   const token = getStoredToken()
   if (token) {
     config.headers.Authorization = `Bearer ${token}`
+  }
+
+  // يربط طلبات API بمسار البوابة الحالي — الباكند يرفض عدم التطابق مع JWT
+  if (portalSlug) {
+    config.headers['X-Portal-Slug'] = portalSlug
   }
 
   // Let the browser set multipart boundary for FormData uploads.

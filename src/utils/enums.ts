@@ -106,9 +106,34 @@ export const serviceBillingModeOptions = [
 ]
 
 export const meterReadingSourceOptions = [
-  { value: MeterReadingSource.Manual, label: 'يدوي (Manual)' },
-  { value: MeterReadingSource.Api, label: 'تلقائي (API)' },
+  { value: MeterReadingSource.Manual, label: 'يدوي' },
+  { value: MeterReadingSource.Api, label: 'Api' },
 ]
+
+/** نوع الفوترة لصفحات تسعير المرافق (كهرباء / غاز / مياه): ثابتة | يدوي | Api */
+export type UtilityBillingType = 'fixed' | 'manual' | 'api'
+
+export const utilityBillingTypeOptions: { value: UtilityBillingType; label: string }[] = [
+  { value: 'fixed', label: 'ثابتة' },
+  { value: 'manual', label: 'يدوي' },
+  { value: 'api', label: 'Api' },
+]
+
+export function utilityBillingTypeOf(row: {
+  billingMode: number
+  readingSource?: number | null
+}): UtilityBillingType {
+  if (row.billingMode === ServiceBillingMode.Fixed) return 'fixed'
+  if (row.readingSource === MeterReadingSource.Api) return 'api'
+  return 'manual'
+}
+
+export function labelUtilityBillingType(row: {
+  billingMode: number
+  readingSource?: number | null
+}): string {
+  return labelOf(utilityBillingTypeOptions, utilityBillingTypeOf(row))
+}
 
 export const monthOptions = [
   { value: 1, label: 'يناير' },

@@ -260,10 +260,24 @@ const selectedService = computed(() =>
 )
 
 const isMeteredAdd = computed(
-  () =>
-    isServiceLocked.value ||
-    selectedService.value?.billingMode === ServiceBillingMode.Metered,
+  () => selectedService.value?.billingMode === ServiceBillingMode.Metered,
 )
+
+/** إدخال عداد جماعي (Excel/مباشر) فقط عندما تكون التسعيرة حسب العداد وليست ثابتة أو Api */
+const showMeterBulkEntry = computed(() => {
+  if (!isServiceLocked.value) return false
+  const locked = serviceTypes.value.find(
+    (s) =>
+      s.isActive &&
+      s.name === lockedServiceTypeName.value &&
+      (!complexFilter.value || s.complexId === complexFilter.value),
+  )
+  return (
+    !!locked &&
+    locked.billingMode === ServiceBillingMode.Metered &&
+    locked.readingSource !== MeterReadingSource.Api
+  )
+})
 
 const meterAddConsumption = computed(() =>
   Math.max(0, Number(billForm.reading || 0) - Number(billForm.previousReading || 0)),
@@ -320,7 +334,7 @@ watch(
   (id) => {
     const service = serviceTypes.value.find((s) => s.id === id)
     if (!service) return
-    if (service.billingMode === ServiceBillingMode.Metered || isServiceLocked.value) {
+    if (service.billingMode === ServiceBillingMode.Metered) {
       billForm.unitPrice = Number(service.unitPrice || 0)
     } else {
       billForm.amount = Number(service.fixedAmount || 0)
@@ -425,8 +439,13 @@ async function openAdd() {
       return
     }
     const service = serviceTypes.value.find((s) => s.id === billForm.serviceTypeId)
-    billForm.unitPrice = Number(service?.unitPrice || 0)
-    billForm.amount = 0
+    if (service?.billingMode === ServiceBillingMode.Metered) {
+      billForm.unitPrice = Number(service.unitPrice || 0)
+      billForm.amount = 0
+    } else {
+      billForm.unitPrice = 0
+      billForm.amount = Number(service?.fixedAmount || 0)
+    }
   }
   addVisible.value = true
 }
@@ -440,7 +459,13 @@ async function onAddComplexChange(complexId: string) {
   if (isServiceLocked.value) {
     billForm.serviceTypeId = resolveLockedServiceTypeId(complexId)
     const service = serviceTypes.value.find((s) => s.id === billForm.serviceTypeId)
-    billForm.unitPrice = Number(service?.unitPrice || 0)
+    if (service?.billingMode === ServiceBillingMode.Metered) {
+      billForm.unitPrice = Number(service.unitPrice || 0)
+      billForm.amount = 0
+    } else {
+      billForm.unitPrice = 0
+      billForm.amount = Number(service?.fixedAmount || 0)
+    }
   }
 }
 
@@ -500,8 +525,12 @@ async function ensureMeterServiceReady(complexId: string) {
     return false
   }
   const service = serviceTypes.value.find((s) => s.id === serviceId)
+  if (service?.billingMode === ServiceBillingMode.Fixed) {
+    notify.warning('نوع الفوترة ثابتة — استخدم إضافة فاتورة بالمبلغ الثابت بدلاً من قراءات العداد')
+    return false
+  }
   if (service?.readingSource === MeterReadingSource.Api) {
-    notify.warning('طريقة الحساب مضبوطة على تلقائي (API) — الإدخال اليدوي غير متاح حالياً')
+    notify.warning('نوع الفوترة مضبوط على Api — الإدخال اليدوي غير متاح حالياً')
     return false
   }
   return true
@@ -886,7 +915,7 @@ onMounted(async () => {
           :disabled="selectedRows.length === 0"
           @click="printBills(selectedRows)"
         />
-        <template v-if="isServiceLocked">
+        <template v-if="showMeterBulkEntry">
           <Button
             label="رفع Excel"
             icon="pi pi-file-excel"
