@@ -1,3 +1,4 @@
+/** تخزين اقتراحات الحقول في localStorage لتسهيل الإدخال المتكرر */
 const STORAGE_PREFIX = 'pms_field_memory:'
 const MAX_VALUES = 20
 
