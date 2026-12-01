@@ -349,7 +349,7 @@ onMounted(async () => {
         </div>
         <div class="field">
           <label>المساحة</label>
-          <InputNumber v-model="form.area" :min="0" />
+          <InputNumber v-model="form.area" :min="0" :min-fraction-digits="0" :max-fraction-digits="3" />
         </div>
         <div class="field">
           <label>غرف النوم</label>
@@ -365,11 +365,11 @@ onMounted(async () => {
         </div>
         <div class="field">
           <label>حديقة</label>
-          <InputNumber v-model="form.gardenArea" :min="0" />
+          <InputNumber v-model="form.gardenArea" :min="0" :min-fraction-digits="0" :max-fraction-digits="3" />
         </div>
         <div class="field">
           <label>سطح</label>
-          <InputNumber v-model="form.roofArea" :min="0" />
+          <InputNumber v-model="form.roofArea" :min="0" :min-fraction-digits="0" :max-fraction-digits="3" />
         </div>
         <div class="field">
           <label>موقع الوحدة في المبنى</label>

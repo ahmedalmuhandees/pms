@@ -19,7 +19,6 @@ import { MeterReadingSource, ServiceBillingMode } from '@/types'
 import {
   createServiceBill,
   deleteServiceBill,
-  generateFixedServiceBills,
   getServiceBills,
   updateServiceBill,
   type ServiceBillParams,
@@ -64,9 +63,7 @@ const {
 } = usePagedList<ServiceBill, ServiceBillParams>(getServiceBills)
 
 const dialogVisible = ref(false)
-const generateVisible = ref(false)
 const saving = ref(false)
-const generating = ref(false)
 const editingId = ref<string | null>(null)
 const complexFilter = ref<string | null>(auth.scopedComplexId)
 const monthFilter = ref<number | null>(new Date().getMonth() + 1)
@@ -92,13 +89,6 @@ const form = reactive<CreateServiceBillDto>({
   complexId: '',
 })
 
-const generateForm = reactive({
-  complexId: '',
-  month: now.getMonth() + 1,
-  year: now.getFullYear(),
-  serviceTypeId: null as string | null,
-})
-
 const complexOptions = computed(() =>
   asSelectOptions(complexes.value, (c) => c.nameAr || c.name || c.id),
 )
@@ -109,12 +99,6 @@ const residentOptions = computed(() =>
 )
 const serviceOptions = computed(() =>
   asSelectOptions(serviceTypes.value, (s) => s.displayName || s.id),
-)
-const fixedServiceOptions = computed(() =>
-  asSelectOptions(
-    serviceTypes.value.filter((s) => s.billingMode === ServiceBillingMode.Fixed),
-    (s) => s.displayName || s.id,
-  ),
 )
 
 const selectedService = computed(
@@ -230,17 +214,6 @@ function openEdit(row: ServiceBill) {
   void loadLookups(row.complexId)
 }
 
-function openGenerate() {
-  Object.assign(generateForm, {
-    complexId: auth.scopedComplexId || complexFilter.value || complexes.value[0]?.id || '',
-    month: monthFilter.value || now.getMonth() + 1,
-    year: yearFilter.value || now.getFullYear(),
-    serviceTypeId: null,
-  })
-  generateVisible.value = true
-  if (generateForm.complexId) void loadLookups(generateForm.complexId)
-}
-
 async function save() {
   if (!form.complexId || !form.residentId || !form.serviceTypeId) {
     notify.warning('أكمل بيانات المجمع والساكن والخدمة')
@@ -285,29 +258,6 @@ async function save() {
   }
 }
 
-async function generateFixed() {
-  if (!generateForm.complexId) {
-    notify.warning('اختر المجمع')
-    return
-  }
-  generating.value = true
-  try {
-    const count = await generateFixedServiceBills({
-      complexId: generateForm.complexId,
-      month: generateForm.month,
-      year: generateForm.year,
-      serviceTypeId: generateForm.serviceTypeId,
-    })
-    notify.success(`تم توليد ${count} فاتورة ثابتة`)
-    generateVisible.value = false
-    await load()
-  } catch (error) {
-    notify.error(getErrorMessage(error))
-  } finally {
-    generating.value = false
-  }
-}
-
 async function remove(row: ServiceBill) {
   if (!(await ask('حذف فاتورة الخدمة؟'))) return
   try {
@@ -341,9 +291,11 @@ onMounted(async () => {
 
 <template>
   <div class="page">
-    <PageHeader title="الخدمات الشهرية" subtitle="إصدار فواتير الخدمات الثابتة والعدادات يدوياً أو عبر API">
+    <PageHeader
+      title="الخدمات الشهرية"
+      subtitle="الفواتير الثابتة تُنشأ تلقائياً مع بداية كل شهر حسب إعدادات الخدمة"
+    >
       <template #actions>
-        <Button label="توليد الثابتة" icon="pi pi-bolt" severity="secondary" outlined @click="openGenerate" />
         <Button label="إضافة فاتورة خدمة" icon="pi pi-plus" @click="openCreate" />
       </template>
     </PageHeader>
@@ -416,8 +368,14 @@ onMounted(async () => {
           :sort-order="sortOrder"
           removable-sort
           @sort="onTableSort">
-        <Column header="الفترة" style="width: 110px" sortable>
-          <template #body="{ data }">{{ labelOf(monthOptions, data.month) }} {{ data.year }}</template>
+        <Column header="تاريخ أصل الخدمة" style="width: 140px" sortable>
+          <template #body="{ data }">
+            {{
+              data.createdAt
+                ? `${labelOf(monthOptions, new Date(data.createdAt).getMonth() + 1)} ${new Date(data.createdAt).getFullYear()}`
+                : '—'
+            }}
+          </template>
         </Column>
         <Column field="unitNumber" header="الوحدة" style="width: 100px"  sortable />
         <Column field="residentName" header="الساكن"  sortable />
@@ -564,46 +522,6 @@ onMounted(async () => {
       </template>
     </Dialog>
 
-    <Dialog v-model:visible="generateVisible" modal header="توليد الخدمات الثابتة" :style="{ width: '480px' }">
-      <div class="form-grid">
-        <div class="field">
-          <label>المجمع</label>
-          <Select
-            :disabled="!auth.canSelectComplex"
-            v-model="generateForm.complexId"
-            :options="complexOptions"
-            option-label="label"
-            option-value="id"
-            @update:model-value="(v: string) => loadLookups(v)"
-          />
-        </div>
-        <div class="field">
-          <label>الشهر</label>
-          <Select v-model="generateForm.month" :options="monthOptions" option-label="label" option-value="value" />
-        </div>
-        <div class="field">
-          <label>السنة</label>
-          <Select v-model="generateForm.year" :options="yearOptions" option-label="label" option-value="value" />
-        </div>
-        <div class="field">
-          <label>خدمة محددة (اختياري)</label>
-          <Select
-            v-model="generateForm.serviceTypeId"
-            :options="fixedServiceOptions"
-            option-label="label"
-            option-value="id"
-            placeholder="كل الخدمات الثابتة"
-            show-clear
-          />
-        </div>
-      </div>
-      <template #footer>
-        <div class="dialog-actions">
-          <Button label="إلغاء" severity="secondary" outlined @click="generateVisible = false" />
-          <Button label="توليد" icon="pi pi-bolt" :loading="generating" @click="generateFixed" />
-        </div>
-      </template>
-    </Dialog>
   </div>
 </template>
 

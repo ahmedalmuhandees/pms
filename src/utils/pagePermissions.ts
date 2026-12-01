@@ -34,6 +34,7 @@ export type PageKey =
   | 'service-settings'
   | 'monthly-services'
   | 'monthly-invoices'
+  | 'monthly-service-reports'
   | 'electricity-invoices'
   | 'electricity-pricing'
   | 'electricity-reports'
@@ -99,6 +100,12 @@ export const PAGE_PERMISSION_GROUPS: PagePermissionGroup[] = [
       { key: 'visitors', label: 'الزوار ومسح التصاريح', path: '/visitors' },
       { key: 'users', label: 'المستخدمون', path: '/users' },
       { key: 'monthly-invoices', label: 'فواتير الخدمة الشهرية', path: '/monthly-invoices' },
+      { key: 'service-settings', label: 'إعدادات الخدمات الشهرية', path: '/service-settings' },
+      {
+        key: 'monthly-service-reports',
+        label: 'تقارير الخدمات الشهرية',
+        path: '/monthly-service-reports',
+      },
       { key: 'electricity-invoices', label: 'فواتير الكهرباء', path: '/electricity-invoices' },
       { key: 'electricity-pricing', label: 'إعدادات تسعير الكهرباء', path: '/electricity-pricing' },
       { key: 'electricity-reports', label: 'تقارير الكهرباء', path: '/electricity-reports' },
@@ -117,7 +124,6 @@ export const PAGE_PERMISSION_GROUPS: PagePermissionGroup[] = [
       { key: 'expenses-reports', label: 'تقارير المصاريف', path: '/expenses-reports' },
       { key: 'general-reports', label: 'التقارير العامة', path: '/general-reports' },
       { key: 'audit-log', label: 'سجل الحركات والأحداث', path: '/audit-log' },
-      { key: 'service-settings', label: 'إعدادات الخدمات الشهرية', path: '/service-settings' },
       { key: 'monthly-services', label: 'الخدمات الشهرية', path: '/monthly-services' },
     ],
   },

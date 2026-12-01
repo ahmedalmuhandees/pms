@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue'
+import { useRoute } from 'vue-router'
 import Button from 'primevue/button'
 import Select from 'primevue/select'
 import DatePicker from 'primevue/datepicker'
@@ -35,6 +36,19 @@ import { sortByTableMode, type TableSortMode } from '@/utils/tableSort'
 
 const auth = useAuthStore()
 const notify = useNotify()
+const route = useRoute()
+
+const lockedServiceScope = computed(() =>
+  typeof route.meta.serviceScope === 'number' ? (route.meta.serviceScope as number) : null,
+)
+const pageTitle = computed(
+  () => (route.meta.pageTitle as string | undefined) || 'التقارير العامة',
+)
+const pageSubtitle = computed(
+  () =>
+    (route.meta.pageSubtitle as string | undefined) ||
+    'نظرة مالية وتشغيلية — تمييز بين مستحقات الفترة والتحصيل النقدي الفعلي',
+)
 
 const complexes = ref<Complex[]>([])
 const buildings = ref<Building[]>([])
@@ -55,7 +69,7 @@ function defaultFilters() {
     fromDate: null as Date | null,
     toDate: null as Date | null,
     paid: 'all' as 'all' | 'paid' | 'unpaid',
-    serviceScope: GeneralReportServiceScope.All as number,
+    serviceScope: (lockedServiceScope.value ?? GeneralReportServiceScope.All) as number,
     paymentMethod: null as number | null,
   }
 }
@@ -110,7 +124,12 @@ const activeFiltersCount = computed(() => {
   let n = 0
   if (filters.buildingId) n++
   if (filters.paid !== 'all') n++
-  if (filters.serviceScope !== GeneralReportServiceScope.All) n++
+  if (
+    lockedServiceScope.value == null &&
+    filters.serviceScope !== GeneralReportServiceScope.All
+  ) {
+    n++
+  }
   if (filters.paymentMethod != null) n++
   if (filters.fromDate || filters.toDate) n++
   if (filters.filterMode !== GeneralReportFilterMode.BillingPeriod) n++
@@ -159,6 +178,7 @@ function openFilters() {
 async function applyFilters() {
   const complexChanged = draft.complexId !== filters.complexId
   Object.assign(filters, { ...draft })
+  if (lockedServiceScope.value != null) filters.serviceScope = lockedServiceScope.value
   filterDialogVisible.value = false
   if (complexChanged) {
     filters.buildingId = null
@@ -170,6 +190,7 @@ async function applyFilters() {
 async function resetFilters() {
   const defaults = defaultFilters()
   if (!defaults.complexId) defaults.complexId = complexes.value[0]?.id || null
+  if (lockedServiceScope.value != null) defaults.serviceScope = lockedServiceScope.value
   Object.assign(filters, defaults)
   Object.assign(draft, filters)
   await loadBuildings(filters.complexId)
@@ -188,15 +209,15 @@ function exportExcel() {
     return
   }
   const header = [
-    'الشقة',
+    'الشقة / الوحدة',
     'البناية',
-    'المالك / الساكن',
+    'الساكن',
     'الخدمة',
     'شهر/فترة الفاتورة',
     'قيمة الخدمة',
     'مبلغ الخصم',
     'المبلغ بعد الخصم',
-    'الحالة',
+    'حالة السداد',
     'تاريخ السداد',
     'نوع الدفع',
   ]
@@ -233,6 +254,7 @@ function printReport() {
     .map(
       (r) => `<tr>
       <td>${r.unitNumber || '—'}</td>
+      <td>${r.buildingName || '—'}</td>
       <td>${r.residentName || '—'}</td>
       <td>${r.serviceDisplayName}</td>
       <td>${r.periodLabel}</td>
@@ -285,7 +307,7 @@ function printReport() {
     <div class="kpi"><span>نسبة الالتزام</span><strong>${o?.complianceRate ?? 0}%</strong></div>
   </div>
   <table><thead><tr>
-    <th>الشقة</th><th>الساكن</th><th>الخدمة</th><th>الفترة</th><th>قيمة الخدمة</th><th>مبلغ الخصم</th><th>المبلغ بعد الخصم</th><th>الحالة</th><th>تاريخ السداد</th><th>نوع الدفع</th>
+    <th>الشقة / الوحدة</th><th>البناية</th><th>الساكن</th><th>الخدمة</th><th>الفترة</th><th>قيمة الخدمة</th><th>مبلغ الخصم</th><th>المبلغ بعد الخصم</th><th>حالة السداد</th><th>تاريخ السداد</th><th>نوع الدفع</th>
   </tr></thead><tbody>${tableRows}</tbody></table>
   </body></html>`
   const win = window.open('', '_blank')
@@ -316,8 +338,8 @@ onMounted(async () => {
 <template>
   <div class="page">
     <PageHeader
-      title="التقارير العامة"
-      subtitle="نظرة مالية وتشغيلية — تمييز بين مستحقات الفترة والتحصيل النقدي الفعلي"
+      :title="pageTitle"
+      :subtitle="pageSubtitle"
     >
       <template #actions>
         <Button
@@ -425,7 +447,10 @@ onMounted(async () => {
         <Column header="الشقة / الوحدة" style="width: 110px">
           <template #body="{ data }">{{ data.unitNumber || '—' }}</template>
         </Column>
-        <Column header="المالك / الساكن">
+        <Column header="البناية">
+          <template #body="{ data }">{{ data.buildingName || '—' }}</template>
+        </Column>
+        <Column header="الساكن">
           <template #body="{ data }">{{ data.residentName || '—' }}</template>
         </Column>
         <Column header="الخدمة">
@@ -443,7 +468,7 @@ onMounted(async () => {
         <Column header="المبلغ بعد الخصم" style="width: 130px">
           <template #body="{ data }">{{ formatMoney(data.netAmount) }}</template>
         </Column>
-        <Column header="الحالة" style="width: 100px">
+        <Column header="حالة السداد" style="width: 110px">
           <template #body="{ data }">
             <Tag :value="data.paid ? 'مسدد' : 'غير مسدد'" :severity="data.paid ? 'success' : 'warn'" />
           </template>
@@ -473,16 +498,6 @@ onMounted(async () => {
           />
         </div>
         <div class="field">
-          <label>طريقة التصفية</label>
-          <Select
-            v-model="draft.filterMode"
-            :options="filterModeOptions"
-            option-label="label"
-            option-value="value"
-            append-to="body"
-          />
-        </div>
-        <div class="field">
           <label>البناية</label>
           <Select
             v-model="draft.buildingId"
@@ -492,30 +507,6 @@ onMounted(async () => {
             placeholder="جميع البنايات"
             show-clear
             filter
-            append-to="body"
-          />
-        </div>
-        <div class="field">
-          <label>حالة السداد</label>
-          <Select v-model="draft.paid" :options="paidOptions" option-label="label" option-value="value" append-to="body" />
-        </div>
-        <div class="field">
-          <label>نوع الخدمة</label>
-          <Select
-            v-model="draft.serviceScope"
-            :options="serviceScopeOptions"
-            option-label="label"
-            option-value="value"
-            append-to="body"
-          />
-        </div>
-        <div class="field">
-          <label>طريقة الدفع</label>
-          <Select
-            v-model="draft.paymentMethod"
-            :options="paymentMethodOptions"
-            option-label="label"
-            option-value="value"
             append-to="body"
           />
         </div>
@@ -546,6 +537,40 @@ onMounted(async () => {
             option-label="label"
             option-value="value"
             show-clear
+            append-to="body"
+          />
+        </div>
+        <div class="field">
+          <label>حالة السداد</label>
+          <Select v-model="draft.paid" :options="paidOptions" option-label="label" option-value="value" append-to="body" />
+        </div>
+        <div class="field">
+          <label>طريقة التصفية</label>
+          <Select
+            v-model="draft.filterMode"
+            :options="filterModeOptions"
+            option-label="label"
+            option-value="value"
+            append-to="body"
+          />
+        </div>
+        <div v-if="lockedServiceScope == null" class="field">
+          <label>نوع الخدمة</label>
+          <Select
+            v-model="draft.serviceScope"
+            :options="serviceScopeOptions"
+            option-label="label"
+            option-value="value"
+            append-to="body"
+          />
+        </div>
+        <div class="field">
+          <label>طريقة الدفع</label>
+          <Select
+            v-model="draft.paymentMethod"
+            :options="paymentMethodOptions"
+            option-label="label"
+            option-value="value"
             append-to="body"
           />
         </div>

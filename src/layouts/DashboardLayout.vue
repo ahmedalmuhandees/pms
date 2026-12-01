@@ -213,6 +213,12 @@ const allMenuGroups: MenuGroup[] = [
             icon: 'pi pi-sliders-h',
             pageKey: 'service-settings',
           },
+          {
+            path: '/monthly-service-reports',
+            label: 'تقارير الخدمات الشهرية',
+            icon: 'pi pi-chart-bar',
+            pageKey: 'monthly-service-reports',
+          },
         ],
       },
       {

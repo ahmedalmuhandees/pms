@@ -294,9 +294,9 @@ function exportExcel() {
     return
   }
   const header = [
-    'رقم الشقة',
+    'الشقة / الوحدة',
     'البناية',
-    'اسم الساكن',
+    'الساكن',
     'تاريخ القراءة القديمة',
     'تاريخ القراءة الجديدة',
     'القراءة القديمة',
@@ -364,7 +364,7 @@ function printReport() {
     <div class="kpi"><span>متوسط الاستهلاك/شقة</span><strong>${kpi?.averageConsumptionPerUnit ?? 0}</strong></div>
   </div>
   <table><thead><tr>
-    <th>الشقة</th><th>البناية</th><th>الساكن</th><th>ت.ق.قديمة</th><th>ت.ق.جديدة</th><th>ق.قديمة</th><th>ق.جديدة</th><th>الاستهلاك</th><th>السعر</th><th>قيمة الخدمة</th><th>مبلغ الخصم</th><th>المبلغ بعد الخصم</th><th>الحالة</th>
+    <th>الشقة / الوحدة</th><th>البناية</th><th>الساكن</th><th>ت.ق.قديمة</th><th>ت.ق.جديدة</th><th>ق.قديمة</th><th>ق.جديدة</th><th>الاستهلاك</th><th>السعر</th><th>قيمة الخدمة</th><th>مبلغ الخصم</th><th>المبلغ بعد الخصم</th><th>حالة السداد</th>
   </tr></thead><tbody>
   ${rows
     .map(
@@ -480,13 +480,13 @@ onMounted(async () => {
         striped-rows
         size="small"
       >
-        <Column header="رقم الشقة" style="width: 100px">
+        <Column header="الشقة / الوحدة" style="width: 110px">
           <template #body="{ data }">{{ data.unitNumber || '—' }}</template>
         </Column>
         <Column header="البناية">
           <template #body="{ data }">{{ data.buildingName || '—' }}</template>
         </Column>
-        <Column header="اسم الساكن">
+        <Column header="الساكن">
           <template #body="{ data }">{{ data.residentName || '—' }}</template>
         </Column>
         <Column header="تاريخ القراءة القديمة" style="width: 130px">

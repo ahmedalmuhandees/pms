@@ -96,13 +96,14 @@ export async function issueDirectBuildingMeter(payload: DirectBuildingMeterEntry
 
 export async function importBuildingMeterExcel(params: {
   complexId: string
-  buildingId: string
+  /** null / فارغ = كل بنايات المجمع */
+  buildingId?: string | null
   serviceTypeName: ServiceTypeName
   file: File
 }) {
   const form = new FormData()
   form.append('complexId', params.complexId)
-  form.append('buildingId', params.buildingId)
+  if (params.buildingId) form.append('buildingId', params.buildingId)
   form.append('serviceTypeName', String(params.serviceTypeName))
   form.append('file', params.file)
   const res = await apiClient.post<ApiResponse<ExcelImportResult>>(

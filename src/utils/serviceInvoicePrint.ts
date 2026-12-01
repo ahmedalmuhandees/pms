@@ -1,11 +1,11 @@
 import type { ServiceBill } from '@/types'
-import { MeterReadingSource, PaymentMethod, ServiceBillingMode, ServiceTypeName } from '@/types'
+import { PaymentMethod, ServiceBillingMode, ServiceTypeName } from '@/types'
 import { openReceiptPrintWindow } from '@/utils/receiptPrintLayout'
-
-const months = [
-  'يناير', 'فبراير', 'مارس', 'أبريل', 'مايو', 'يونيو',
-  'يوليو', 'أغسطس', 'سبتمبر', 'أكتوبر', 'نوفمبر', 'ديسمبر',
-]
+import {
+  formatBillPeriodLabel,
+  formatServiceOriginLabel,
+  isElectricityService,
+} from '@/utils/serviceOriginDate'
 
 const paymentNames: Record<number, string> = {
   [PaymentMethod.Cash]: 'كاش',
@@ -46,21 +46,13 @@ function netHtml(b: ServiceBill) {
   return money(netOf(b))
 }
 
-function periodLabel(b: ServiceBill) {
-  return `${months[(b.month || 1) - 1] || b.month} ${b.year}`
+function isElectricityBill(b: ServiceBill) {
+  return isElectricityService(b)
 }
 
-/** تاريخ أصل الخدمة من شهر القراءة القديمة — مثال: 11/2026 → نوفمبر 2026 */
-function serviceOriginLabel(b: ServiceBill) {
-  if (b.serviceOriginDate) {
-    const d = new Date(b.serviceOriginDate)
-    if (!Number.isNaN(d.getTime())) {
-      return `${months[d.getMonth()] || d.getMonth() + 1} ${d.getFullYear()}`
-    }
-  }
-  const origin = new Date(b.year, (b.month || 1) - 1, 1)
-  origin.setMonth(origin.getMonth() - 1)
-  return `${months[origin.getMonth()] || origin.getMonth() + 1} ${origin.getFullYear()}`
+/** عمود الفترة/الأصل في الطباعة يطابق الجدول */
+function periodColumnValue(b: ServiceBill) {
+  return isElectricityBill(b) ? formatServiceOriginLabel(b) : formatBillPeriodLabel(b)
 }
 
 function paymentLabel(b: ServiceBill) {
@@ -83,12 +75,6 @@ function serviceClass(b: ServiceBill) {
 
 function hasReading(b: ServiceBill) {
   return Number(b.billingMode) === ServiceBillingMode.Metered
-}
-
-function readingSourceLabel(source?: number | null) {
-  if (source === MeterReadingSource.Api) return 'عداد رقمي'
-  if (source === MeterReadingSource.Manual) return 'قراءة يدوية'
-  return '—'
 }
 
 function formatDate(value?: string | null) {
@@ -139,6 +125,15 @@ export function buildServiceInvoiceHtml(options: ServiceInvoicePrintOptions): st
   const invNo = invoiceNumberOf(rows)
   const note = escapeHtml(options.note || 'نشكركم على التزامكم بسداد الخدمات في موعدها.')
   const metered = rows.filter(hasReading)
+  const serviceNames = [...new Set(rows.map((r) => (r.serviceDisplayName || '').trim()).filter(Boolean))]
+  const serviceTitle = serviceNames.length === 1
+    ? serviceNames[0]!
+    : serviceNames.length > 1
+      ? serviceNames.join(' / ')
+      : 'فاتورة خدمات'
+
+  const electricityPrint = rows.length > 0 && rows.every(isElectricityBill)
+  const periodHeader = electricityPrint ? 'تاريخ أصل الخدمة' : 'الفترة'
 
   const itemRows = rows
     .map(
@@ -146,8 +141,7 @@ export function buildServiceInvoiceHtml(options: ServiceInvoicePrintOptions): st
         <td class="service"><i class="dot ${serviceClass(it)}"></i>${escapeHtml(it.serviceDisplayName || '—')}</td>
         <td>${escapeHtml(it.residentName || residentName)}</td>
         <td class="num">${escapeHtml(it.unitNumber || unitNumber)}</td>
-        <td>${escapeHtml(periodLabel(it))}</td>
-        <td>${escapeHtml(serviceOriginLabel(it))}</td>
+        <td>${escapeHtml(periodColumnValue(it))}</td>
         <td class="num">${amountHtml(it)}</td>
         <td class="num">${money(it.discount)}</td>
         <td class="num strong">${netHtml(it)}</td>
@@ -159,7 +153,7 @@ export function buildServiceInvoiceHtml(options: ServiceInvoicePrintOptions): st
 
   const emptyRow = rows.length
     ? ''
-    : `<tr><td colspan="10" class="empty">لا توجد بنود في هذه الفاتورة.</td></tr>`
+    : `<tr><td colspan="9" class="empty">لا توجد بنود في هذه الفاتورة.</td></tr>`
 
   const readingsSection = metered.length
     ? `<section class="block">
@@ -167,7 +161,7 @@ export function buildServiceInvoiceHtml(options: ServiceInvoicePrintOptions): st
         <table class="readings">
           <thead>
             <tr>
-              <th>الخدمة</th><th>مصدر القراءة</th><th>وضع الفوترة</th>
+              <th>الخدمة</th><th>وضع الفوترة</th>
               <th>القراءة السابقة</th><th>القراءة الحالية</th><th>الاستهلاك</th>
             </tr>
           </thead>
@@ -176,7 +170,6 @@ export function buildServiceInvoiceHtml(options: ServiceInvoicePrintOptions): st
               .map(
                 (it) => `<tr>
               <td class="service"><i class="dot ${serviceClass(it)}"></i>${escapeHtml(it.serviceDisplayName || '—')}</td>
-              <td>${escapeHtml(readingSourceLabel(it.readingSource))}</td>
               <td>${Number(it.billingMode) === ServiceBillingMode.Metered ? 'حسب الاستهلاك' : 'ثابت'}</td>
               <td class="num">${money(it.previousReading)}</td>
               <td class="num">${money(it.reading)}</td>
@@ -199,7 +192,8 @@ export function buildServiceInvoiceHtml(options: ServiceInvoicePrintOptions): st
         <header class="head">
           ${logo ? `<img src="${logo}" alt="شعار المجمع" class="logo" />` : `<div class="logo-spacer"></div>`}
           <div class="head-title">
-            <h1>فاتورة الخدمات</h1>
+            <h1 class="service-hero">${escapeHtml(serviceTitle)}</h1>
+            <p class="invoice-sub">فاتورة الخدمات</p>
             <span class="copy-tag">${escapeHtml(copy)}</span>
           </div>
           <dl class="head-meta">
@@ -221,14 +215,14 @@ export function buildServiceInvoiceHtml(options: ServiceInvoicePrintOptions): st
           <table>
             <thead>
               <tr>
-                <th>الخدمة</th><th>الساكن</th><th>الوحدة</th><th>الفترة</th><th>تاريخ أصل الخدمة</th>
+                <th>الخدمة</th><th>الساكن</th><th>الوحدة</th><th>${escapeHtml(periodHeader)}</th>
                 <th>المبلغ</th><th>الخصم</th><th>الصافي</th><th>الحالة</th><th>السداد</th>
               </tr>
             </thead>
             <tbody>${itemRows || emptyRow}</tbody>
             <tfoot>
               <tr>
-                <td colspan="7">الإجمالي</td>
+                <td colspan="6">الإجمالي</td>
                 <td class="num total">${money(total)}</td>
                 <td colspan="2" class="cur">${escapeHtml(currency)}</td>
               </tr>
@@ -304,9 +298,15 @@ export function buildServiceInvoiceHtml(options: ServiceInvoicePrintOptions): st
   }
   .logo { width: 0.95in; height: auto; display: block; }
   .logo-spacer { width: 0.95in; }
-  .head-title h1 { margin: 0; font-size: 19px; font-weight: 800; }
+  .head-title { text-align: center; }
+  .head-title h1.service-hero {
+    margin: 0; font-size: 22px; font-weight: 900; letter-spacing: 0.02em;
+  }
+  .head-title .invoice-sub {
+    margin: 2px 0 0; font-size: 12px; color: var(--muted); font-weight: 600;
+  }
   .copy-tag {
-    display: inline-block; margin-top: 2px; padding: 0 10px;
+    display: inline-block; margin-top: 4px; padding: 0 10px;
     border: 1px solid var(--ink); border-radius: 999px; font-size: 10px; font-weight: 700;
   }
   .head-meta { margin: 0; display: grid; gap: 0; }

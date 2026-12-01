@@ -1153,7 +1153,7 @@ onMounted(() => {
         />
         <div class="field">
           <label>مساحة افتراضية (م²)</label>
-          <InputNumber v-model="structure.area" :min="1" />
+          <InputNumber v-model="structure.area" :min="1" :min-fraction-digits="0" :max-fraction-digits="3" />
         </div>
         <Button
           label="تطبيق المساحة على كل المواضع"
@@ -1227,6 +1227,8 @@ onMounted(() => {
               <InputNumber
                 :model-value="structure.rowAreas[house.index]"
                 :min="1"
+                :min-fraction-digits="0"
+                :max-fraction-digits="3"
                 suffix=" م²"
                 @update:model-value="(value) => (structure.rowAreas[house.index] = value || 1)"
               />
@@ -1258,6 +1260,8 @@ onMounted(() => {
               <InputNumber
                 :model-value="structure.rowAreas[cell.index]"
                 :min="1"
+                :min-fraction-digits="0"
+                :max-fraction-digits="3"
                 suffix=" م²"
                 @update:model-value="(value) => (structure.rowAreas[cell.index] = value || 1)"
               />
@@ -1288,6 +1292,8 @@ onMounted(() => {
               <InputNumber
                 :model-value="structure.rowAreas[cell.index]"
                 :min="1"
+                :min-fraction-digits="0"
+                :max-fraction-digits="3"
                 suffix=" م²"
                 @update:model-value="(value) => (structure.rowAreas[cell.index] = value || 1)"
               />

@@ -19,10 +19,12 @@ import { getErrorMessage } from '@/api/client'
 import { useNotify } from '@/composables/useNotify'
 import { asSelectOptions, formatDate, formatMoney, monthOptions } from '@/utils/enums'
 import { resolveMediaUrl } from '@/utils/media'
+import { printExpenseReceipt } from '@/utils/expensePrint'
 import PageHeader from '@/components/PageHeader.vue'
 import FilterBar from '@/components/FilterBar.vue'
 import { useAuthStore } from '@/stores/auth'
 import { sortByTableMode, type TableSortMode } from '@/utils/tableSort'
+import type { Expense } from '@/api/expenses'
 
 const auth = useAuthStore()
 const notify = useNotify()
@@ -60,13 +62,41 @@ const yearOptions = computed(() => {
 
 const kpis = computed(() => report.value?.kpis)
 const summaries = computed(() => report.value?.categorySummaries ?? [])
-const rows = computed(() =>
+const allRows = computed(() =>
   sortByTableMode(report.value?.rows ?? [], sortMode.value, [
     'createdAt',
     'expenseDate',
     'date',
   ]),
 )
+
+/** عند اختيار كارد: عرض صفحة تفصيل لهذا المصروف */
+const selectedCategory = ref<{ id: string; name: string } | null>(null)
+
+const rows = computed(() => {
+  const list = allRows.value
+  if (!selectedCategory.value) return list
+  return list.filter((r) => r.categoryId === selectedCategory.value!.id)
+})
+
+const selectedSummary = computed(() =>
+  selectedCategory.value
+    ? summaries.value.find((s) => s.categoryId === selectedCategory.value!.id) || null
+    : null,
+)
+
+const complexName = computed(() => {
+  const id = filters.complexId
+  if (!id) return null
+  const c = complexes.value.find((x) => x.id === id)
+  return c?.nameAr || c?.name || null
+})
+
+const complexLogo = computed(() => {
+  const id = filters.complexId
+  if (!id) return null
+  return complexes.value.find((x) => x.id === id)?.logoUrl || null
+})
 
 const activeFiltersCount = computed(() => {
   let n = 0
@@ -119,6 +149,24 @@ async function applyFilters() {
   filterDialogVisible.value = false
   if (complexChanged) await loadCategories(filters.complexId)
   await loadReport()
+}
+
+function openCategoryDetail(item: { categoryId: string; categoryName: string }) {
+  selectedCategory.value = { id: item.categoryId, name: item.categoryName }
+}
+
+function closeCategoryDetail() {
+  selectedCategory.value = null
+}
+
+function printExpense(row: Expense) {
+  if (!printExpenseReceipt({
+    expense: row,
+    complexName: complexName.value,
+    logoUrl: complexLogo.value,
+  })) {
+    notify.warning('اسمح بالنوافذ المنبثقة للطباعة')
+  }
 }
 
 function exportExcel() {
@@ -226,8 +274,23 @@ onMounted(async () => {
 
 <template>
   <div class="page">
-    <PageHeader title="تقارير المصاريف والإحصائيات" subtitle="ملخص المصاريف حسب الفترة والفئة وجهة الصرف">
+    <PageHeader
+      :title="selectedCategory ? `مصاريف: ${selectedCategory.name}` : 'تقارير المصاريف والإحصائيات'"
+      :subtitle="
+        selectedCategory
+          ? 'تفاصيل سجلات هذا المصروف مع طباعة لكل سند'
+          : 'اضغط على كارد المصروف لعرض جدوله التفصيلي'
+      "
+    >
       <template #actions>
+        <Button
+          v-if="selectedCategory"
+          label="رجوع للكروت"
+          icon="pi pi-arrow-right"
+          severity="secondary"
+          outlined
+          @click="closeCategoryDetail"
+        />
         <Button
           :label="activeFiltersCount ? `فلترة (${activeFiltersCount})` : 'فلترة'"
           icon="pi pi-filter"
@@ -236,7 +299,14 @@ onMounted(async () => {
           @click="openFilters"
         />
         <Button label="تصدير Excel" icon="pi pi-file-excel" severity="help" outlined @click="exportExcel" />
-        <Button label="طباعة التقرير" icon="pi pi-print" severity="secondary" outlined @click="printReport" />
+        <Button
+          v-if="!selectedCategory"
+          label="طباعة التقرير"
+          icon="pi pi-print"
+          severity="secondary"
+          outlined
+          @click="printReport"
+        />
       </template>
     </PageHeader>
 
@@ -249,81 +319,116 @@ onMounted(async () => {
       />
     </div>
 
-    <div class="stats-grid">
-      <div class="stat-card">
-        <span class="stat-label">إجمالي المصاريف الكلية</span>
-        <strong>{{ formatMoney(kpis?.totalAmount ?? 0) }}</strong>
-      </div>
-      <div class="stat-card">
-        <span class="stat-label">أعلى بنود الصرف</span>
-        <strong>{{ kpis?.topCategoryName || '—' }}</strong>
-        <small>{{ formatMoney(kpis?.topCategoryAmount ?? 0) }}</small>
-      </div>
-      <div class="stat-card">
-        <span class="stat-label">عدد العمليات / المستندات</span>
-        <strong>{{ kpis?.operationsCount ?? 0 }}</strong>
-      </div>
-    </div>
-
-    <section class="category-cards">
-      <div v-for="item in summaries" :key="item.categoryId" class="category-card">
-        <h3>{{ item.categoryName }}</h3>
-        <div class="category-meta">
-          <span>إجمالي المصروف</span>
-          <strong>{{ formatMoney(item.totalAmount) }}</strong>
+    <template v-if="!selectedCategory">
+      <div class="stats-grid">
+        <div class="stat-card">
+          <span class="stat-label">إجمالي المصاريف الكلية</span>
+          <strong>{{ formatMoney(kpis?.totalAmount ?? 0) }}</strong>
         </div>
-        <div class="category-meta">
-          <span>عدد الفواتير</span>
-          <strong>{{ item.billsCount }}</strong>
+        <div class="stat-card">
+          <span class="stat-label">أعلى بنود الصرف</span>
+          <strong>{{ kpis?.topCategoryName || '—' }}</strong>
+          <small>{{ formatMoney(kpis?.topCategoryAmount ?? 0) }}</small>
+        </div>
+        <div class="stat-card">
+          <span class="stat-label">عدد العمليات / المستندات</span>
+          <strong>{{ kpis?.operationsCount ?? 0 }}</strong>
         </div>
       </div>
-      <div v-if="!summaries.length" class="empty-box">لا توجد تصنيفات للفترة المحددة</div>
-    </section>
 
-    <div class="data-panel">
-      <DataTable
-        :value="rows"
-        :loading="loading"
-        data-key="id"
-        paginator
-        :rows="20"
-        :rows-per-page-options="[10, 20, 50]"
-        striped-rows
-        size="small"
-      >
-        <Column header="رقم المستند" style="width: 120px">
-          <template #body="{ data }">{{ data.documentNumber || '—' }}</template>
-        </Column>
-        <Column header="اسم المصروف">
-          <template #body="{ data }">{{ data.categoryName }}</template>
-        </Column>
-        <Column header="المبلغ" style="width: 120px">
-          <template #body="{ data }">{{ formatMoney(data.amount) }}</template>
-        </Column>
-        <Column header="جهة الصرف">
-          <template #body="{ data }">{{ data.payee }}</template>
-        </Column>
-        <Column header="تاريخ الصرف" style="width: 120px">
-          <template #body="{ data }">{{ formatDate(data.expenseDate) }}</template>
-        </Column>
-        <Column header="المرفقات" style="width: 110px">
-          <template #body="{ data }">
-            <a
-              v-if="data.attachmentPath"
-              :href="resolveMediaUrl(data.attachmentPath)"
-              target="_blank"
-              rel="noopener"
-              class="link"
-            >معاينة</a>
-            <span v-else>—</span>
-          </template>
-        </Column>
-        <Column header="ملاحظات">
-          <template #body="{ data }">{{ data.notes || '—' }}</template>
-        </Column>
-        <template #empty><div class="empty-box">لا توجد بيانات للفترة المحددة</div></template>
-      </DataTable>
-    </div>
+      <section class="category-cards">
+        <button
+          v-for="item in summaries"
+          :key="item.categoryId"
+          type="button"
+          class="category-card"
+          @click="openCategoryDetail(item)"
+        >
+          <h3>{{ item.categoryName }}</h3>
+          <div class="category-meta">
+            <span>إجمالي المصروف</span>
+            <strong>{{ formatMoney(item.totalAmount) }}</strong>
+          </div>
+          <div class="category-meta">
+            <span>عدد الفواتير</span>
+            <strong>{{ item.billsCount }}</strong>
+          </div>
+          <small class="card-hint">عرض التفاصيل ←</small>
+        </button>
+        <div v-if="!summaries.length" class="empty-box">لا توجد تصنيفات للفترة المحددة</div>
+      </section>
+    </template>
+
+    <template v-else>
+      <div class="stats-grid detail-kpis">
+        <div class="stat-card">
+          <span class="stat-label">اسم المصروف</span>
+          <strong>{{ selectedCategory.name }}</strong>
+        </div>
+        <div class="stat-card">
+          <span class="stat-label">إجمالي هذا المصروف</span>
+          <strong>{{ formatMoney(selectedSummary?.totalAmount ?? 0) }}</strong>
+        </div>
+        <div class="stat-card">
+          <span class="stat-label">عدد السجلات</span>
+          <strong>{{ selectedSummary?.billsCount ?? rows.length }}</strong>
+        </div>
+      </div>
+
+      <div class="data-panel">
+        <DataTable
+          :value="rows"
+          :loading="loading"
+          data-key="id"
+          paginator
+          :rows="20"
+          :rows-per-page-options="[10, 20, 50]"
+          striped-rows
+          size="small"
+        >
+          <Column header="رقم المستند" style="width: 120px">
+            <template #body="{ data }">{{ data.documentNumber || '—' }}</template>
+          </Column>
+          <Column header="المبلغ" style="width: 120px">
+            <template #body="{ data }">{{ formatMoney(data.amount) }}</template>
+          </Column>
+          <Column header="جهة الصرف">
+            <template #body="{ data }">{{ data.payee }}</template>
+          </Column>
+          <Column header="تاريخ الصرف" style="width: 120px">
+            <template #body="{ data }">{{ formatDate(data.expenseDate) }}</template>
+          </Column>
+          <Column header="المرفقات" style="width: 110px">
+            <template #body="{ data }">
+              <a
+                v-if="data.attachmentPath"
+                :href="resolveMediaUrl(data.attachmentPath)"
+                target="_blank"
+                rel="noopener"
+                class="link"
+              >معاينة</a>
+              <span v-else>—</span>
+            </template>
+          </Column>
+          <Column header="ملاحظات">
+            <template #body="{ data }">{{ data.notes || '—' }}</template>
+          </Column>
+          <Column header="طباعة" style="width: 100px">
+            <template #body="{ data }">
+              <Button
+                icon="pi pi-print"
+                rounded
+                text
+                severity="secondary"
+                v-tooltip.top="'طباعة السند'"
+                @click="printExpense(data)"
+              />
+            </template>
+          </Column>
+          <template #empty><div class="empty-box">لا توجد سجلات لهذا المصروف في الفترة المحددة</div></template>
+        </DataTable>
+      </div>
+    </template>
 
     <Dialog v-model:visible="filterDialogVisible" modal header="فلترة تقرير المصاريف" :style="{ width: '440px' }">
       <div class="form-grid single">
@@ -434,6 +539,16 @@ onMounted(async () => {
   border: 1px solid var(--border);
   border-radius: 14px;
   padding: 0.9rem 1rem;
+  text-align: right;
+  cursor: pointer;
+  font: inherit;
+  color: inherit;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease, transform 0.15s ease;
+}
+.category-card:hover {
+  border-color: #156574;
+  box-shadow: 0 6px 18px rgba(15, 23, 42, 0.08);
+  transform: translateY(-1px);
 }
 .category-card h3 {
   margin: 0 0 0.65rem;
@@ -445,6 +560,16 @@ onMounted(async () => {
   gap: 0.5rem;
   margin-top: 0.35rem;
   font-size: 0.88rem;
+}
+.card-hint {
+  display: block;
+  margin-top: 0.65rem;
+  color: #156574;
+  font-weight: 700;
+  font-size: 0.8rem;
+}
+.detail-kpis {
+  margin-bottom: 1rem;
 }
 .link {
   color: #156574;

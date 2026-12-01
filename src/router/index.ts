@@ -240,6 +240,17 @@ const appRoutes: RouteRecordRaw[] = [
           meta: { pageKey: 'monthly-invoices' },
         },
         {
+          path: 'monthly-service-reports',
+          name: 'monthly-service-reports',
+          component: () => import('@/views/GeneralReportsView.vue'),
+          meta: {
+            pageKey: 'monthly-service-reports',
+            serviceScope: 1,
+            pageTitle: 'تقارير الخدمات الشهرية',
+            pageSubtitle: 'تحصيل ومستحقات الخدمات الشهرية الثابتة',
+          },
+        },
+        {
           path: 'electricity-invoices',
           name: 'electricity-invoices',
           component: () => import('@/views/MonthlyInvoicesView.vue'),

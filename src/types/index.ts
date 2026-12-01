@@ -1469,7 +1469,7 @@ export interface ServiceBill {
   discount: number
   netAmount: number
   isFree?: boolean
-  /** تاريخ أصل الخدمة من شهر القراءة القديمة (مثال: نوفمبر 2026) */
+  /** أصل الخدمة: كهرباء = شهر قبل «الى»؛ غيرها = شهر بعد «الى» */
   serviceOriginDate?: string | null
   dueDate: string
   paid: boolean

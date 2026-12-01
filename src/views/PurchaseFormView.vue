@@ -632,7 +632,7 @@ onMounted(async () => {
         </div>
         <div class="field">
           <label>مساحة الوحدة السكنية</label>
-          <InputNumber v-model="form.unitArea" :min="0" />
+          <InputNumber v-model="form.unitArea" :min="0" :min-fraction-digits="0" :max-fraction-digits="3" />
         </div>
         <div class="field">
           <label>رقم البناية</label>

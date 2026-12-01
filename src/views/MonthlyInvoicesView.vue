@@ -53,6 +53,10 @@ import {
 } from '@/utils/enums'
 import { resolveMediaUrl } from '@/utils/media'
 import { printServiceInvoice } from '@/utils/serviceInvoicePrint'
+import {
+  formatBillPeriodLabel,
+  formatServiceOriginLabel,
+} from '@/utils/serviceOriginDate'
 import PageHeader from '@/components/PageHeader.vue'
 import FilterBar from '@/components/FilterBar.vue'
 import TableSortCaption from '@/components/TableSortCaption.vue'
@@ -225,9 +229,17 @@ const formResidentOptions = computed(() => {
   })
 })
 
+const ALL_BUILDINGS_VALUE = '__ALL__'
+
 const buildingOptions = computed(() =>
   asSelectOptions(buildings.value, (b) => b.name || b.description || b.id.slice(0, 8)),
 )
+
+/** خيارات استيراد Excel: كل البنايات + البنايات منفردة */
+const excelBuildingOptions = computed(() => [
+  { id: ALL_BUILDINGS_VALUE, label: 'كل البنايات (ملف واحد للمجمع)' },
+  ...buildingOptions.value,
+])
 
 const periodMmYyyy = (month: number, year: number) =>
   `${String(month).padStart(2, '0')}/${year}`
@@ -325,21 +337,17 @@ function netOf(b: ServiceBill) {
   return Number(b.netAmount ?? b.amount - (b.discount || 0))
 }
 
+/** الفترة: من شهر البداية الى شهر النهاية — مثال: من نوفمبر الى ديسمبر */
 function periodLabel(row: ServiceBill) {
-  return `${labelOf(monthOptions, row.month)} ${row.year}`
+  return formatBillPeriodLabel(row)
 }
 
-/** تاريخ أصل الخدمة من شهر القراءة القديمة — مثال: 11/2026 → نوفمبر 2026 */
+/**
+ * كهرباء → شهر البداية | غيرها → شهر النهاية
+ * (منطق موحّد مع قالب الطباعة عبر formatServiceOriginLabel)
+ */
 function serviceOriginLabel(row: ServiceBill) {
-  if (row.serviceOriginDate) {
-    const d = new Date(row.serviceOriginDate)
-    if (!Number.isNaN(d.getTime())) {
-      return `${labelOf(monthOptions, d.getMonth() + 1)} ${d.getFullYear()}`
-    }
-  }
-  const origin = new Date(row.year, (row.month || 1) - 1, 1)
-  origin.setMonth(origin.getMonth() - 1)
-  return `${labelOf(monthOptions, origin.getMonth() + 1)} ${origin.getFullYear()}`
+  return formatServiceOriginLabel(row)
 }
 
 function paymentLabel(method?: PaymentMethod | null) {
@@ -595,7 +603,7 @@ async function openMeterExcel() {
   await loadBuildings(complexId)
   if (!(await ensureMeterServiceReady(complexId))) return
   meterForm.complexId = complexId
-  meterForm.buildingId = ''
+  meterForm.buildingId = ALL_BUILDINGS_VALUE
   meterExcelFile.value = null
   if (meterExcelInput.value) meterExcelInput.value.value = ''
   meterExcelVisible.value = true
@@ -711,7 +719,7 @@ async function saveMeterExcel() {
     return
   }
   if (!meterForm.buildingId) {
-    notify.warning('اختر البناية أولاً ثم ارفع ملف Excel')
+    notify.warning('اختر البناية أو «كل البنايات» ثم ارفع ملف Excel')
     return
   }
   if (!meterExcelFile.value) {
@@ -720,11 +728,12 @@ async function saveMeterExcel() {
   }
   if (lockedServiceTypeName.value == null) return
 
+  const allBuildings = meterForm.buildingId === ALL_BUILDINGS_VALUE
   meterImporting.value = true
   try {
     const result = await importBuildingMeterExcel({
       complexId: meterForm.complexId,
-      buildingId: meterForm.buildingId,
+      buildingId: allBuildings ? null : meterForm.buildingId,
       serviceTypeName: lockedServiceTypeName.value,
       file: meterExcelFile.value,
     })
@@ -732,11 +741,12 @@ async function saveMeterExcel() {
     if (result.billsCreated > 0) {
       notify.success(
         `تم معالجة ${result.rowsProcessed} صف — فواتير: ${result.billsCreated}` +
+          (result.billsSkipped ? ` — تخطي: ${result.billsSkipped}` : '') +
           (errCount ? ` — أخطاء: ${errCount}` : ''),
       )
     }
     if (errCount) {
-      notify.warning(result.errors.slice(0, 3).join(' | '))
+      notify.warning(result.errors.slice(0, 5).join(' | '))
     }
     if (result.billsCreated === 0 && errCount === 0) {
       notify.warning('لم يتم إنشاء أي فواتير من الملف')
@@ -1047,7 +1057,7 @@ onMounted(async () => {
         <Column header="المجمع" sortable>
           <template #body="{ data }">{{ complexName(data.complexId) }}</template>
         </Column>
-        <Column header="الفترة" style="width: 120px" sortable>
+        <Column header="الفترة" style="width: 180px" sortable>
           <template #body="{ data }">{{ periodLabel(data) }}</template>
         </Column>
         <Column header="تاريخ أصل الخدمة" style="width: 140px" sortable>
@@ -1529,11 +1539,11 @@ onMounted(async () => {
           <label>البناية</label>
           <Select
             v-model="meterForm.buildingId"
-            :options="buildingOptions"
+            :options="excelBuildingOptions"
             option-label="label"
             option-value="id"
             filter
-            placeholder="اختر البناية أولاً"
+            placeholder="اختر بناية أو كل البنايات"
             append-to="body"
           />
         </div>
@@ -1550,10 +1560,11 @@ onMounted(async () => {
           <small v-if="meterExcelFile">{{ meterExcelFile.name }}</small>
         </div>
         <div class="meter-hint">
-          اختر البناية ثم ارفع ملف Excel. الأعمدة بالترتيب (الصف الأول عناوين):
+          يمكن اختيار <strong>كل البنايات</strong> لرفع ملف واحد يضم وحدات من عدة بنايات (مثل A1 و B2 و C7).
+          الأعمدة بالترتيب (الصف الأول عناوين):
           {{ excelColumnsHint }}
           <br />
-          مثال تاريخ: 10/2026 و 11/2026 — المطابقة تتم برقم الوحدة للساكن النشط في البناية.
+          المطابقة برقم الوحدة للساكن النشط — الصفوف الفارغة تُتخطى تلقائياً.
         </div>
       </div>
       <template #footer>
