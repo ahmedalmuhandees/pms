@@ -379,6 +379,12 @@ const appRoutes: RouteRecordRaw[] = [
           meta: { pageKey: 'expenses-reports' },
         },
         {
+          path: 'revenues',
+          name: 'revenues',
+          component: () => import('@/views/RevenuesView.vue'),
+          meta: { pageKey: 'revenues' },
+        },
+        {
           path: 'general-reports',
           name: 'general-reports',
           component: () => import('@/views/GeneralReportsView.vue'),

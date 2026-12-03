@@ -17,6 +17,12 @@ export interface ServiceBillsStats {
   currentMonthTotal: number
   unpaidTotal: number
   currentMonthUnpaid: number
+  paidTotal?: number
+  filterMonth?: number | null
+  filterYear?: number | null
+  billCount?: number
+  unpaidCount?: number
+  paidCount?: number
 }
 
 export interface ServiceBillParams extends PaginationParams {
@@ -55,11 +61,17 @@ export async function getMonthlyInvoices(params?: MonthlyInvoiceParams) {
 export async function getServiceBillsStats(
   complexId?: string | null,
   serviceTypeName?: number | null,
+  month?: number | null,
+  year?: number | null,
+  billingMode?: number | null,
 ) {
   const res = await apiClient.get<ApiResponse<ServiceBillsStats>>('/api/ServiceBills/stats', {
     params: {
       ...(complexId ? { complexId } : {}),
       ...(serviceTypeName != null ? { serviceTypeName } : {}),
+      ...(month != null ? { month } : {}),
+      ...(year != null ? { year } : {}),
+      ...(billingMode != null ? { billingMode } : {}),
     },
   })
   return unwrap(res)

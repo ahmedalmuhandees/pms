@@ -1,4 +1,4 @@
-import { computed, ref, type Ref } from 'vue'
+import { computed, onBeforeUnmount, ref, watch, type Ref } from 'vue'
 import type { PagedResult, PaginationParams } from '@/types'
 import { getErrorMessage } from '@/api/client'
 import { useNotify } from '@/composables/useNotify'
@@ -46,7 +46,11 @@ export function usePagedList<T, P extends PaginationParams = PaginationParams>(
   const sortOrder = computed(() => tableSortOrder(sortMode.value))
   const sortModeLabel = computed(() => tableSortModeLabel(sortMode.value))
 
+  let searchTimer: ReturnType<typeof setTimeout> | null = null
+  let loadSeq = 0
+
   async function load() {
+    const seq = ++loadSeq
     loading.value = true
     try {
       const complexId = auth.scopedComplexId
@@ -58,16 +62,18 @@ export function usePagedList<T, P extends PaginationParams = PaginationParams>(
         Search: search.value || undefined,
       } as P
       const result = await fetcher(params)
+      if (seq !== loadSeq) return
       items.value = result.items ?? []
       total.value = result.totalCount
       page.value = result.page
       pageSize.value = result.pageSize
     } catch (error) {
+      if (seq !== loadSeq) return
       notify.error(getErrorMessage(error))
       items.value = []
       total.value = 0
     } finally {
-      loading.value = false
+      if (seq === loadSeq) loading.value = false
     }
   }
 
@@ -83,9 +89,28 @@ export function usePagedList<T, P extends PaginationParams = PaginationParams>(
   }
 
   function onSearch() {
+    if (searchTimer) clearTimeout(searchTimer)
     page.value = 1
     void load()
   }
+
+  /** بحث مؤجّل أثناء الكتابة لتقليل الطلبات المتتابعة */
+  function scheduleSearch(delayMs = 300) {
+    if (searchTimer) clearTimeout(searchTimer)
+    searchTimer = setTimeout(() => {
+      searchTimer = null
+      page.value = 1
+      void load()
+    }, delayMs)
+  }
+
+  watch(search, () => {
+    scheduleSearch(300)
+  })
+
+  onBeforeUnmount(() => {
+    if (searchTimer) clearTimeout(searchTimer)
+  })
 
   function setFilter<K extends keyof P>(key: K, value: P[K] | undefined) {
     if (String(key) === 'ComplexId' && auth.scopedComplexId) {
@@ -101,6 +126,28 @@ export function usePagedList<T, P extends PaginationParams = PaginationParams>(
     } else {
       filters.value = { ...filters.value, [key]: value }
     }
+    page.value = 1
+    void load()
+  }
+
+  /** تحديث عدة فلاتر دفعة واحدة مع طلب واحد */
+  function setFilters(patch: Partial<P>, keysToClear: (keyof P)[] = []) {
+    const next = { ...filters.value }
+    for (const key of keysToClear) {
+      delete next[key]
+    }
+    for (const [key, value] of Object.entries(patch) as [keyof P, P[keyof P] | undefined][]) {
+      if (String(key) === 'ComplexId' && auth.scopedComplexId) {
+        next[key] = auth.scopedComplexId as P[keyof P]
+        continue
+      }
+      if (value === undefined || value === null || value === '') {
+        delete next[key]
+      } else {
+        next[key] = value
+      }
+    }
+    filters.value = next
     page.value = 1
     void load()
   }
@@ -144,7 +191,9 @@ export function usePagedList<T, P extends PaginationParams = PaginationParams>(
     onPageChange,
     onSizeChange,
     onSearch,
+    scheduleSearch,
     setFilter,
+    setFilters,
     setSortMode,
     onTableSort,
     onLazyPage,

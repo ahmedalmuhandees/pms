@@ -47,6 +47,7 @@ export type PageKey =
   | 'water-reports'
   | 'expenses'
   | 'expenses-reports'
+  | 'revenues'
   | 'general-reports'
   | 'audit-log'
   | 'settings'
@@ -122,6 +123,7 @@ export const PAGE_PERMISSION_GROUPS: PagePermissionGroup[] = [
       { key: 'water-reports', label: 'تقارير المياه', path: '/water-reports' },
       { key: 'expenses', label: 'إضافة المصاريف', path: '/expenses' },
       { key: 'expenses-reports', label: 'تقارير المصاريف', path: '/expenses-reports' },
+      { key: 'revenues', label: 'الإيرادات', path: '/revenues' },
       { key: 'general-reports', label: 'التقارير العامة', path: '/general-reports' },
       { key: 'audit-log', label: 'سجل الحركات والأحداث', path: '/audit-log' },
       { key: 'monthly-services', label: 'الخدمات الشهرية', path: '/monthly-services' },

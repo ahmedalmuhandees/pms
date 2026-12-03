@@ -1471,6 +1471,18 @@ export interface ServiceBill {
   isFree?: boolean
   /** أصل الخدمة: كهرباء = شهر قبل «الى»؛ غيرها = شهر بعد «الى» */
   serviceOriginDate?: string | null
+  meterReadingDate?: string | null
+  uploadedAt?: string | null
+  billingMonth?: string | null
+  billingMonthLabel?: string | null
+  actualStartDate?: string | null
+  actualEndDate?: string | null
+  effectiveStartDate?: string | null
+  effectiveEndDate?: string | null
+  oldReading?: number | null
+  newReading?: number | null
+  consumedKw?: number | null
+  wasAdjusted?: boolean
   dueDate: string
   paid: boolean
   paymentMethod?: PaymentMethod | null

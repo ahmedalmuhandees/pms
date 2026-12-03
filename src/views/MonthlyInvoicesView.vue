@@ -34,7 +34,9 @@ import {
   getLastUnitReading,
   importBuildingMeterExcel,
   issueDirectBuildingMeter,
+  previewBuildingMeterExcel,
   type DirectMeterDraft,
+  type UnitMeterIssueLineResult,
 } from '@/api/buildingMeterBilling'
 import { getServiceTypes } from '@/api/serviceTypes'
 import { getResidents } from '@/api/residents'
@@ -59,6 +61,7 @@ import {
 } from '@/utils/serviceOriginDate'
 import PageHeader from '@/components/PageHeader.vue'
 import FilterBar from '@/components/FilterBar.vue'
+import PeriodStatsPanel, { type PeriodStatCard } from '@/components/PeriodStatsPanel.vue'
 import TableSortCaption from '@/components/TableSortCaption.vue'
 import TableSkeleton from '@/components/skeletons/TableSkeleton.vue'
 import { useAuthStore } from '@/stores/auth'
@@ -110,10 +113,13 @@ const excelColumnsHint = computed(() => {
   if (lockedServiceTypeName.value === ServiceTypeNameEnum.Water) {
     return 'اسم الساكن · رقم الوحدة · الشهر والسنة (MM/YYYY) · المتر المكعب المصروف · سعر المتر المكعب الواحد · المبلغ المراد دفعه'
   }
-  return 'اسم الساكن · وحدة الساكن · تاريخ قديم (MM/YYYY) · تاريخ جديد (MM/YYYY) · قراءة قديمة · قراءة جديدة · تسعير الواط'
+  return 'اسم الساكن · وحدة الساكن · تاريخ قراءة الميزانية (YYYY-MM-DD أو DD/MM/YYYY) · قراءة قديمة · قراءة جديدة · تسعير الواط'
 })
 const excelDialogHeader = computed(() =>
   isAbsoluteUtility.value ? 'استيراد فواتير من Excel' : 'استيراد قراءات العداد من Excel',
+)
+const isElectricityPage = computed(
+  () => lockedServiceTypeName.value === ServiceTypeNameEnum.Electricity,
 )
 
 const complexes = ref<Complex[]>([])
@@ -130,6 +136,9 @@ const stats = ref<ServiceBillsStats>({
 
 const meterDirectVisible = ref(false)
 const meterExcelVisible = ref(false)
+const meterExcelPreviewLines = ref<UnitMeterIssueLineResult[]>([])
+const meterExcelPreviewErrors = ref<string[]>([])
+const meterExcelPreviewing = ref(false)
 const meterSaving = ref(false)
 const meterImporting = ref(false)
 const meterLoadingDraft = ref(false)
@@ -144,7 +153,7 @@ const meterForm = reactive({
 const meterLineReadings = ref<Record<string, number | null>>({})
 
 const {
-  items, loading, page, pageSize, total, search, load, onSearch, setFilter, setSortMode,
+  items, loading, page, pageSize, total, search, load, onSearch, setFilter, setFilters, setSortMode,
   onTableSort,
   sortField,
   sortOrder,
@@ -153,12 +162,10 @@ const {
 
 const complexFilter = ref<string | null>(auth.scopedComplexId)
 const filterDialogVisible = ref(false)
-const draftMonth = ref<number | null>(null)
-const draftYear = ref<number | null>(null)
 const draftPaid = ref<boolean | null>(null)
 const draftPayment = ref<PaymentMethod | null>(null)
-const monthFilter = ref<number | null>(null)
-const yearFilter = ref<number | null>(null)
+const monthFilter = ref<number | null>(new Date().getMonth() + 1)
+const yearFilter = ref<number | null>(new Date().getFullYear())
 const paidFilter = ref<boolean | null>(null)
 const paymentFilter = ref<PaymentMethod | null>(null)
 
@@ -202,7 +209,7 @@ const yearOptions = computed(() => {
 })
 
 const activeFiltersCount = computed(() =>
-  [monthFilter.value, yearFilter.value, paidFilter.value, paymentFilter.value].filter(
+  [paidFilter.value, paymentFilter.value].filter(
     (v) => v !== null && v !== undefined,
   ).length,
 )
@@ -343,11 +350,37 @@ function periodLabel(row: ServiceBill) {
 }
 
 /**
- * كهرباء → شهر البداية | غيرها → شهر النهاية
- * (منطق موحّد مع قالب الطباعة عبر formatServiceOriginLabel)
+ * كهرباء → أصل الفاتورة (BillingMonth) | غيرها → منطق أصل الخدمة السابق
  */
 function serviceOriginLabel(row: ServiceBill) {
+  if (isElectricityPage.value || row.serviceTypeName === ServiceTypeNameEnum.Electricity) {
+    if (row.billingMonthLabel) return row.billingMonthLabel
+    if (row.month && row.year) {
+      const name = labelOf(monthOptions, row.month)
+      return name ? `${String(row.month).padStart(2, '0')}/${row.year} — ${name}` : `${String(row.month).padStart(2, '0')}/${row.year}`
+    }
+  }
   return formatServiceOriginLabel(row)
+}
+
+function formatShortDate(value?: string | null) {
+  if (!value) return '—'
+  const d = new Date(value)
+  if (Number.isNaN(d.getTime())) return String(value).slice(0, 10)
+  const dd = String(d.getDate()).padStart(2, '0')
+  const mm = String(d.getMonth() + 1).padStart(2, '0')
+  return `${dd}/${mm}/${d.getFullYear()}`
+}
+
+function effectivePeriodLabel(row: ServiceBill) {
+  if (row.effectiveStartDate && row.effectiveEndDate) {
+    return `${formatShortDate(row.effectiveStartDate)} – ${formatShortDate(row.effectiveEndDate)}`
+  }
+  return periodLabel(row)
+}
+
+function issuedAtLabel(row: ServiceBill) {
+  return formatShortDate(row.uploadedAt || row.createdAt)
 }
 
 function paymentLabel(method?: PaymentMethod | null) {
@@ -401,11 +434,48 @@ watch(
   },
 )
 
+const periodStatsLabel = computed(() => {
+  const monthName = monthFilter.value
+    ? monthOptions.find((m) => m.value === monthFilter.value)?.label
+    : null
+  if (monthName && yearFilter.value) return `${monthName} ${yearFilter.value}`
+  if (yearFilter.value) return `سنة ${yearFilter.value}`
+  if (monthName) return monthName
+  return 'كل الفترات'
+})
+
+const statsCards = computed<PeriodStatCard[]>(() => [
+  {
+    label: `مجموع الفترة — ${periodStatsLabel.value}`,
+    value: formatMoney(stats.value.totalAmount),
+    meta: `${stats.value.billCount ?? 0} فاتورة`,
+  },
+  {
+    label: 'صافي الفترة المختارة',
+    value: formatMoney(stats.value.currentMonthTotal),
+    meta: periodStatsLabel.value,
+  },
+  {
+    label: `غير المسدد — ${periodStatsLabel.value}`,
+    value: formatMoney(stats.value.unpaidTotal),
+    meta: `${stats.value.unpaidCount ?? 0} فاتورة`,
+    variant: 'warn',
+  },
+  {
+    label: `المسدد — ${periodStatsLabel.value}`,
+    value: formatMoney(stats.value.paidTotal ?? 0),
+    meta: `${stats.value.paidCount ?? 0} فاتورة`,
+    variant: 'paid',
+  },
+])
+
 async function refreshStats() {
   try {
     stats.value = await getServiceBillsStats(
       complexFilter.value || auth.scopedComplexId,
       lockedServiceTypeName.value ?? null,
+      monthFilter.value,
+      yearFilter.value,
     )
   } catch {
     // ignore stats errors
@@ -416,21 +486,23 @@ async function reloadAll() {
   await Promise.all([load(), refreshStats()])
 }
 
+function applyPeriodFilters() {
+  setFilters({
+    Month: monthFilter.value ?? undefined,
+    Year: yearFilter.value ?? undefined,
+  } as Partial<ServiceBillParams>)
+  void refreshStats()
+}
+
 function openFilters() {
-  draftMonth.value = monthFilter.value
-  draftYear.value = yearFilter.value
   draftPaid.value = paidFilter.value
   draftPayment.value = paymentFilter.value
   filterDialogVisible.value = true
 }
 
 function applyFilters() {
-  monthFilter.value = draftMonth.value
-  yearFilter.value = draftYear.value
   paidFilter.value = draftPaid.value
   paymentFilter.value = draftPayment.value
-  setFilter('Month', monthFilter.value ?? undefined)
-  setFilter('Year', yearFilter.value ?? undefined)
   setFilter('Paid', paidFilter.value ?? undefined)
   setFilter('PaymentMethod', paymentFilter.value ?? undefined)
   filterDialogVisible.value = false
@@ -438,16 +510,10 @@ function applyFilters() {
 }
 
 function clearFilters() {
-  draftMonth.value = null
-  draftYear.value = null
   draftPaid.value = null
   draftPayment.value = null
-  monthFilter.value = null
-  yearFilter.value = null
   paidFilter.value = null
   paymentFilter.value = null
-  setFilter('Month', undefined)
-  setFilter('Year', undefined)
   setFilter('Paid', undefined)
   setFilter('PaymentMethod', undefined)
   filterDialogVisible.value = false
@@ -605,6 +671,8 @@ async function openMeterExcel() {
   meterForm.complexId = complexId
   meterForm.buildingId = ALL_BUILDINGS_VALUE
   meterExcelFile.value = null
+  meterExcelPreviewLines.value = []
+  meterExcelPreviewErrors.value = []
   if (meterExcelInput.value) meterExcelInput.value.value = ''
   meterExcelVisible.value = true
 }
@@ -711,6 +779,44 @@ async function saveMeterDirect() {
 function onMeterExcelSelected(event: Event) {
   const input = event.target as HTMLInputElement
   meterExcelFile.value = input.files?.[0] ?? null
+  meterExcelPreviewLines.value = []
+  meterExcelPreviewErrors.value = []
+}
+
+async function previewMeterExcel() {
+  if (!meterForm.complexId) {
+    notify.warning('اختر المجمع أولاً')
+    return
+  }
+  if (!meterForm.buildingId) {
+    notify.warning('اختر البناية أو «كل البنايات» ثم ارفع ملف Excel')
+    return
+  }
+  if (!meterExcelFile.value) {
+    notify.warning('ارفع ملف Excel')
+    return
+  }
+  if (lockedServiceTypeName.value == null) return
+
+  const allBuildings = meterForm.buildingId === ALL_BUILDINGS_VALUE
+  meterExcelPreviewing.value = true
+  try {
+    const result = await previewBuildingMeterExcel({
+      complexId: meterForm.complexId,
+      buildingId: allBuildings ? null : meterForm.buildingId,
+      serviceTypeName: lockedServiceTypeName.value,
+      file: meterExcelFile.value,
+    })
+    meterExcelPreviewLines.value = result.lines ?? []
+    meterExcelPreviewErrors.value = result.errors ?? []
+    if (!meterExcelPreviewLines.value.length && !meterExcelPreviewErrors.value.length) {
+      notify.warning('لا توجد صفوف صالحة في الملف')
+    }
+  } catch (error) {
+    notify.error(getErrorMessage(error))
+  } finally {
+    meterExcelPreviewing.value = false
+  }
 }
 
 async function saveMeterExcel() {
@@ -727,6 +833,13 @@ async function saveMeterExcel() {
     return
   }
   if (lockedServiceTypeName.value == null) return
+
+  // للكهرباء: المعاينة أولاً إن لم تُعرض بعد
+  if (isElectricityPage.value && !meterExcelPreviewLines.value.length) {
+    await previewMeterExcel()
+    if (!meterExcelPreviewLines.value.length) return
+    return
+  }
 
   const allBuildings = meterForm.buildingId === ALL_BUILDINGS_VALUE
   meterImporting.value = true
@@ -752,6 +865,8 @@ async function saveMeterExcel() {
       notify.warning('لم يتم إنشاء أي فواتير من الملف')
     }
     meterExcelVisible.value = false
+    meterExcelPreviewLines.value = []
+    meterExcelPreviewErrors.value = []
     await reloadAll()
   } catch (error) {
     notify.error(getErrorMessage(error))
@@ -926,6 +1041,7 @@ onMounted(async () => {
   }
   if (complexFilter.value) setFilter('ComplexId', complexFilter.value)
   applyLockedServiceFilter()
+  applyPeriodFilters()
   const complexId = complexFilter.value || auth.scopedComplexId || complexes.value[0]?.id
   if (complexId) await loadServiceTypes(complexId)
   await reloadAll()
@@ -937,7 +1053,7 @@ onMounted(async () => {
     <PageHeader :title="pageTitle" :subtitle="pageSubtitle">
       <template #actions>
         <Button
-          :label="activeFiltersCount ? `فلترة (${activeFiltersCount})` : 'فلترة'"
+          :label="activeFiltersCount ? `فلترة السداد (${activeFiltersCount})` : 'فلترة السداد'"
           icon="pi pi-filter"
           severity="secondary"
           outlined
@@ -979,24 +1095,12 @@ onMounted(async () => {
       </template>
     </PageHeader>
 
-    <div class="stats-grid">
-      <div class="stat-card">
-        <span class="stat-label">المجموع الكلي للمبالغ</span>
-        <strong>{{ formatMoney(stats.totalAmount) }}</strong>
-      </div>
-      <div class="stat-card">
-        <span class="stat-label">مجموع هذا الشهر</span>
-        <strong>{{ formatMoney(stats.currentMonthTotal) }}</strong>
-      </div>
-      <div class="stat-card is-warn">
-        <span class="stat-label">المجموع الغير مسدد</span>
-        <strong>{{ formatMoney(stats.unpaidTotal) }}</strong>
-      </div>
-      <div class="stat-card is-warn">
-        <span class="stat-label">غير مسدد لهذا الشهر</span>
-        <strong>{{ formatMoney(stats.currentMonthUnpaid) }}</strong>
-      </div>
-    </div>
+    <PeriodStatsPanel
+      v-model:month="monthFilter"
+      v-model:year="yearFilter"
+      :cards="statsCards"
+      @change="applyPeriodFilters"
+    />
 
     <div class="data-panel">
       <FilterBar v-model:search="search" placeholder="ابحث بالساكن أو رقم الوحدة أو الخدمة..." @search="onSearch"
@@ -1057,11 +1161,34 @@ onMounted(async () => {
         <Column header="المجمع" sortable>
           <template #body="{ data }">{{ complexName(data.complexId) }}</template>
         </Column>
-        <Column header="الفترة" style="width: 180px" sortable>
+        <Column v-if="!isElectricityPage" header="الفترة" style="width: 180px" sortable>
           <template #body="{ data }">{{ periodLabel(data) }}</template>
         </Column>
-        <Column header="تاريخ أصل الخدمة" style="width: 140px" sortable>
-          <template #body="{ data }">{{ serviceOriginLabel(data) }}</template>
+        <Column
+          :header="isElectricityPage ? 'أصل الفاتورة' : 'تاريخ أصل الخدمة'"
+          style="width: 140px"
+          sortable
+        >
+          <template #body="{ data }">
+            <div class="billing-origin">
+              <strong>{{ serviceOriginLabel(data) }}</strong>
+              <Tag
+                v-if="isElectricityPage && data.wasAdjusted"
+                value="مسوّاة"
+                severity="warn"
+                class="adjust-tag"
+              />
+            </div>
+          </template>
+        </Column>
+        <Column v-if="isElectricityPage" header="فترة الاستهلاك المسوّاة" style="width: 170px">
+          <template #body="{ data }">{{ effectivePeriodLabel(data) }}</template>
+        </Column>
+        <Column v-if="isElectricityPage" header="تاريخ قراءة الميزانية" style="width: 130px">
+          <template #body="{ data }">{{ formatShortDate(data.meterReadingDate) }}</template>
+        </Column>
+        <Column v-if="isElectricityPage" header="تاريخ الإصدار" style="width: 120px">
+          <template #body="{ data }">{{ issuedAtLabel(data) }}</template>
         </Column>
         <Column header="الصافي" style="width: 120px" sortable>
           <template #body="{ data }">
@@ -1111,32 +1238,8 @@ onMounted(async () => {
       </template>
     </div>
 
-    <Dialog v-model:visible="filterDialogVisible" modal header="فلترة الفواتير" :style="{ width: '360px' }">
+    <Dialog v-model:visible="filterDialogVisible" modal header="فلترة السداد" :style="{ width: '360px' }">
       <div class="form-grid single">
-        <div class="field">
-          <label>السنة</label>
-          <Select
-            v-model="draftYear"
-            :options="yearOptions"
-            option-label="label"
-            option-value="value"
-            placeholder="الكل"
-            show-clear
-            append-to="body"
-          />
-        </div>
-        <div class="field">
-          <label>الشهر</label>
-          <Select
-            v-model="draftMonth"
-            :options="monthOptions"
-            option-label="label"
-            option-value="value"
-            placeholder="الكل"
-            show-clear
-            append-to="body"
-          />
-        </div>
         <div class="field">
           <label>حالة السداد</label>
           <Select
@@ -1520,7 +1623,7 @@ onMounted(async () => {
       v-model:visible="meterExcelVisible"
       modal
       :header="excelDialogHeader"
-      :style="{ width: '560px' }"
+      :style="{ width: isElectricityPage && meterExcelPreviewLines.length ? '960px' : '560px' }"
     >
       <div class="form-grid single">
         <div v-if="auth.canSelectComplex" class="field">
@@ -1567,13 +1670,77 @@ onMounted(async () => {
           المطابقة برقم الوحدة للساكن النشط — الصفوف الفارغة تُتخطى تلقائياً.
         </div>
       </div>
+
+      <div v-if="isElectricityPage && meterExcelPreviewLines.length" class="excel-preview">
+        <h4>معاينة قبل الحفظ</h4>
+        <DataTable :value="meterExcelPreviewLines" size="small" striped-rows scrollable scroll-height="320px">
+          <Column header="الوحدة" style="width: 80px">
+            <template #body="{ data }">{{ data.unitNumber || '—' }}</template>
+          </Column>
+          <Column header="الساكن">
+            <template #body="{ data }">{{ data.residentName || '—' }}</template>
+          </Column>
+          <Column header="تاريخ قراءة الميزانية" style="width: 120px">
+            <template #body="{ data }">{{ formatShortDate(data.meterReadingDate) }}</template>
+          </Column>
+          <Column header="أصل الفاتورة" style="width: 110px">
+            <template #body="{ data }">
+              <div class="billing-origin">
+                <strong>{{ data.billingMonthLabel || '—' }}</strong>
+                <Tag
+                  v-if="data.wasAdjusted"
+                  :value="`تمت تسويتها لشهر ${data.billingMonthLabel || ''}`"
+                  severity="warn"
+                  class="adjust-tag"
+                />
+              </div>
+            </template>
+          </Column>
+          <Column header="قديمة" style="width: 80px">
+            <template #body="{ data }">{{ data.oldReading ?? data.previousReading }}</template>
+          </Column>
+          <Column header="جديدة" style="width: 80px">
+            <template #body="{ data }">{{ data.newReading ?? data.currentReading }}</template>
+          </Column>
+          <Column header="استهلاك" style="width: 80px">
+            <template #body="{ data }">{{ data.consumedKw ?? data.consumption }}</template>
+          </Column>
+          <Column header="المبلغ" style="width: 90px">
+            <template #body="{ data }">{{ formatMoney(data.amount) }}</template>
+          </Column>
+          <Column header="الحالة" style="width: 120px">
+            <template #body="{ data }">
+              <Tag
+                v-if="data.skipped || data.wouldSkip"
+                :value="data.message || 'مكررة'"
+                severity="danger"
+              />
+              <Tag v-else value="جاهزة" severity="success" />
+            </template>
+          </Column>
+        </DataTable>
+        <div v-if="meterExcelPreviewErrors.length" class="preview-errors">
+          <small v-for="(err, i) in meterExcelPreviewErrors.slice(0, 8)" :key="i">{{ err }}</small>
+        </div>
+      </div>
+
       <template #footer>
         <div class="dialog-actions">
           <Button label="إلغاء" severity="secondary" outlined @click="meterExcelVisible = false" />
           <Button
-            label="استيراد وإصدار الفواتير"
+            v-if="isElectricityPage"
+            label="معاينة"
+            icon="pi pi-eye"
+            severity="secondary"
+            outlined
+            :loading="meterExcelPreviewing"
+            :disabled="!meterForm.buildingId || !meterExcelFile"
+            @click="previewMeterExcel"
+          />
+          <Button
+            :label="isElectricityPage && meterExcelPreviewLines.length ? 'تأكيد الحفظ والإصدار' : 'استيراد وإصدار الفواتير'"
             :loading="meterImporting"
-            :disabled="!meterForm.buildingId"
+            :disabled="!meterForm.buildingId || !meterExcelFile"
             @click="saveMeterExcel"
           />
         </div>
@@ -1605,9 +1772,19 @@ onMounted(async () => {
   border-color: #fed7aa;
 }
 
+.stat-card.is-paid {
+  background: #ecfdf5;
+  border-color: #a7f3d0;
+}
+
 .stat-label {
   color: var(--muted);
   font-size: 0.82rem;
+}
+
+.stat-meta {
+  color: var(--muted);
+  font-size: 0.75rem;
 }
 
 .stat-card strong {
@@ -1705,6 +1882,34 @@ onMounted(async () => {
 .free-amt small {
   color: #0f766e;
   font-weight: 700;
+}
+
+.billing-origin {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.25rem;
+}
+
+.adjust-tag {
+  font-size: 0.7rem;
+}
+
+.excel-preview {
+  margin-top: 1rem;
+}
+
+.excel-preview h4 {
+  margin: 0 0 0.5rem;
+  font-size: 0.95rem;
+}
+
+.preview-errors {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  margin-top: 0.5rem;
+  color: #b45309;
 }
 
 @media (max-width: 960px) {

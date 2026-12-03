@@ -133,7 +133,31 @@ export function buildServiceInvoiceHtml(options: ServiceInvoicePrintOptions): st
       : 'فاتورة خدمات'
 
   const electricityPrint = rows.length > 0 && rows.every(isElectricityBill)
-  const periodHeader = electricityPrint ? 'تاريخ أصل الخدمة' : 'الفترة'
+  const periodHeader = electricityPrint ? 'شهر الفاتورة / أصل الفاتورة' : 'الفترة'
+  const arabicMonths = [
+    'يناير', 'فبراير', 'مارس', 'أبريل', 'مايو', 'يونيو',
+    'يوليو', 'أغسطس', 'سبتمبر', 'أكتوبر', 'نوفمبر', 'ديسمبر',
+  ]
+
+  function billingOriginPrint(it: ServiceBill) {
+    if (!isElectricityBill(it)) return periodColumnValue(it)
+    const label = it.billingMonthLabel || `${String(it.month).padStart(2, '0')}/${it.year}`
+    const name = arabicMonths[(it.month || 1) - 1] || ''
+    return `${label}${name ? ` — ${name}` : ''}`
+  }
+
+  function effectivePeriodPrint(it: ServiceBill) {
+    if (it.effectiveStartDate && it.effectiveEndDate) {
+      return `${formatDate(it.effectiveStartDate)} إلى ${formatDate(it.effectiveEndDate)}`
+    }
+    const start = new Date(it.year, it.month - 1, 1)
+    const end = new Date(it.year, it.month, 0)
+    return `${formatDate(start.toISOString())} إلى ${formatDate(end.toISOString())}`
+  }
+
+  const electricityIssueDate = electricityPrint
+    ? formatDate(rows[0]?.uploadedAt || rows[0]?.createdAt)
+    : issueDate
 
   const itemRows = rows
     .map(
@@ -141,7 +165,7 @@ export function buildServiceInvoiceHtml(options: ServiceInvoicePrintOptions): st
         <td class="service"><i class="dot ${serviceClass(it)}"></i>${escapeHtml(it.serviceDisplayName || '—')}</td>
         <td>${escapeHtml(it.residentName || residentName)}</td>
         <td class="num">${escapeHtml(it.unitNumber || unitNumber)}</td>
-        <td>${escapeHtml(periodColumnValue(it))}</td>
+        <td>${escapeHtml(billingOriginPrint(it))}</td>
         <td class="num">${amountHtml(it)}</td>
         <td class="num">${money(it.discount)}</td>
         <td class="num strong">${netHtml(it)}</td>
@@ -161,8 +185,10 @@ export function buildServiceInvoiceHtml(options: ServiceInvoicePrintOptions): st
         <table class="readings">
           <thead>
             <tr>
-              <th>الخدمة</th><th>وضع الفوترة</th>
-              <th>القراءة السابقة</th><th>القراءة الحالية</th><th>الاستهلاك</th>
+              <th>الخدمة</th>
+              ${electricityPrint ? '<th>فترة الاستهلاك المسوّاة</th><th>تاريخ قراءة الميزانية</th>' : '<th>وضع الفوترة</th>'}
+              <th>القراءة السابقة</th><th>القراءة الحالية</th><th>الاستهلاك (ك.و.س)</th>
+              ${electricityPrint ? '<th>سعر الوحدة</th><th>المبلغ</th>' : ''}
             </tr>
           </thead>
           <tbody>
@@ -170,10 +196,19 @@ export function buildServiceInvoiceHtml(options: ServiceInvoicePrintOptions): st
               .map(
                 (it) => `<tr>
               <td class="service"><i class="dot ${serviceClass(it)}"></i>${escapeHtml(it.serviceDisplayName || '—')}</td>
-              <td>${Number(it.billingMode) === ServiceBillingMode.Metered ? 'حسب الاستهلاك' : 'ثابت'}</td>
-              <td class="num">${money(it.previousReading)}</td>
-              <td class="num">${money(it.reading)}</td>
-              <td class="num strong">${money(it.consumption)} <small>${escapeHtml(it.unitOfMeasure || '')}</small></td>
+              ${
+                electricityPrint
+                  ? `<td>${escapeHtml(effectivePeriodPrint(it))}</td><td class="num">${formatDate(it.meterReadingDate)}</td>`
+                  : `<td>${Number(it.billingMode) === ServiceBillingMode.Metered ? 'حسب الاستهلاك' : 'ثابت'}</td>`
+              }
+              <td class="num">${money(it.oldReading ?? it.previousReading)}</td>
+              <td class="num">${money(it.newReading ?? it.reading)}</td>
+              <td class="num strong">${money(it.consumedKw ?? it.consumption)} <small>${escapeHtml(it.unitOfMeasure || 'ك.و.س')}</small></td>
+              ${
+                electricityPrint
+                  ? `<td class="num">${money(it.unitPrice)}</td><td class="num strong">${money(netOf(it))}</td>`
+                  : ''
+              }
             </tr>`,
               )
               .join('')}
@@ -198,7 +233,7 @@ export function buildServiceInvoiceHtml(options: ServiceInvoicePrintOptions): st
           </div>
           <dl class="head-meta">
             <div><dt>رقم الفاتورة</dt><dd class="num">${escapeHtml(invNo)}</dd></div>
-            <div><dt>تاريخ الإصدار</dt><dd class="num">${issueDate}</dd></div>
+            <div><dt>${electricityPrint ? 'تاريخ إصدار الفاتورة' : 'تاريخ الإصدار'}</dt><dd class="num">${electricityIssueDate}</dd></div>
             <div><dt>تاريخ الاستحقاق</dt><dd class="num">${dueDate}</dd></div>
             <div><dt>تاريخ الدفع</dt><dd class="num">${paymentDate}</dd></div>
           </dl>

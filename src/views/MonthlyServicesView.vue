@@ -20,8 +20,10 @@ import {
   createServiceBill,
   deleteServiceBill,
   getServiceBills,
+  getServiceBillsStats,
   updateServiceBill,
   type ServiceBillParams,
+  type ServiceBillsStats,
 } from '@/api/serviceBills'
 import { getServiceTypes } from '@/api/serviceTypes'
 import { getResidents } from '@/api/residents'
@@ -40,6 +42,7 @@ import {
 } from '@/utils/enums'
 import PageHeader from '@/components/PageHeader.vue'
 import FilterBar from '@/components/FilterBar.vue'
+import PeriodStatsPanel, { type PeriodStatCard } from '@/components/PeriodStatsPanel.vue'
 import TableSortCaption from '@/components/TableSortCaption.vue'
 import RowActions from '@/components/RowActions.vue'
 import TableSkeleton from '@/components/skeletons/TableSkeleton.vue'
@@ -55,7 +58,7 @@ const residents = ref<Resident[]>([])
 const serviceTypes = ref<ServiceType[]>([])
 
 const {
-  items, loading, page, pageSize, total, search, load, onSearch, setFilter, setSortMode,
+  items, loading, page, pageSize, total, search, load, onSearch, setFilter, setFilters, setSortMode,
   onTableSort,
   sortField,
   sortOrder,
@@ -67,8 +70,46 @@ const saving = ref(false)
 const editingId = ref<string | null>(null)
 const complexFilter = ref<string | null>(auth.scopedComplexId)
 const monthFilter = ref<number | null>(new Date().getMonth() + 1)
-const yearFilter = ref<number>(new Date().getFullYear())
+const yearFilter = ref<number | null>(new Date().getFullYear())
 const paidFilter = ref<boolean | null>(null)
+const stats = ref<ServiceBillsStats>({
+  totalAmount: 0,
+  currentMonthTotal: 0,
+  unpaidTotal: 0,
+  currentMonthUnpaid: 0,
+  billCount: 0,
+  unpaidCount: 0,
+})
+
+const periodStatsLabel = computed(() => {
+  const monthName = monthFilter.value
+    ? monthOptions.find((m) => m.value === monthFilter.value)?.label
+    : null
+  if (monthName && yearFilter.value) return `${monthName} ${yearFilter.value}`
+  if (yearFilter.value) return `سنة ${yearFilter.value}`
+  if (monthName) return monthName
+  return 'كل الفترات'
+})
+
+const statsCards = computed<PeriodStatCard[]>(() => [
+  {
+    label: `مجموع الفترة — ${periodStatsLabel.value}`,
+    value: formatMoney(stats.value.totalAmount),
+    meta: `${stats.value.billCount ?? 0} فاتورة`,
+  },
+  {
+    label: `غير المسدد — ${periodStatsLabel.value}`,
+    value: formatMoney(stats.value.unpaidTotal),
+    meta: `${stats.value.unpaidCount ?? 0} فاتورة`,
+    variant: 'warn',
+  },
+  {
+    label: `المسدد — ${periodStatsLabel.value}`,
+    value: formatMoney(stats.value.paidTotal ?? 0),
+    meta: `${stats.value.paidCount ?? 0} فاتورة`,
+    variant: 'paid',
+  },
+])
 
 const now = new Date()
 const formMonths = ref<number[]>([now.getMonth() + 1])
@@ -269,9 +310,26 @@ async function remove(row: ServiceBill) {
   }
 }
 
+async function refreshStats() {
+  try {
+    stats.value = await getServiceBillsStats(
+      complexFilter.value || auth.scopedComplexId,
+      null,
+      monthFilter.value,
+      yearFilter.value,
+      ServiceBillingMode.Fixed,
+    )
+  } catch {
+    // ignore stats errors
+  }
+}
+
 function applyPeriodFilters() {
-  setFilter('Month', monthFilter.value ?? undefined)
-  setFilter('Year', yearFilter.value || undefined)
+  setFilters({
+    Month: monthFilter.value ?? undefined,
+    Year: yearFilter.value ?? undefined,
+  } as Partial<ServiceBillParams>)
+  void refreshStats()
 }
 
 onMounted(async () => {
@@ -285,7 +343,7 @@ onMounted(async () => {
     await loadLookups(complexFilter.value)
   }
   applyPeriodFilters()
-  await load()
+  await Promise.all([load(), refreshStats()])
 })
 </script>
 
@@ -299,6 +357,13 @@ onMounted(async () => {
         <Button label="إضافة فاتورة خدمة" icon="pi pi-plus" @click="openCreate" />
       </template>
     </PageHeader>
+
+    <PeriodStatsPanel
+      v-model:month="monthFilter"
+      v-model:year="yearFilter"
+      :cards="statsCards"
+      @change="applyPeriodFilters"
+    />
 
     <div class="data-panel">
       <FilterBar v-model:search="search" placeholder="ابحث بالساكن أو الوحدة أو الخدمة..." @search="onSearch"
@@ -316,24 +381,8 @@ onMounted(async () => {
             @update:model-value="async (v: string | null) => {
               setFilter('ComplexId', v || undefined)
               if (v) await loadLookups(v)
+              void refreshStats()
             }"
-          />
-          <Select
-            v-model="monthFilter"
-            :options="monthOptions"
-            option-label="label"
-            option-value="value"
-            placeholder="الشهر"
-            show-clear
-            @update:model-value="applyPeriodFilters"
-          />
-          <Select
-            v-model="yearFilter"
-            :options="yearOptions"
-            option-label="label"
-            option-value="value"
-            placeholder="السنة"
-            @update:model-value="applyPeriodFilters"
           />
           <Select
             v-model="paidFilter"
@@ -526,6 +575,46 @@ onMounted(async () => {
 </template>
 
 <style scoped>
+.stats-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.75rem;
+  margin-bottom: 1rem;
+}
+.stat-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 0.85rem 1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+.stat-card.is-warn {
+  background: #fff7ed;
+  border-color: #fed7aa;
+}
+.stat-card.is-paid {
+  background: #ecfdf5;
+  border-color: #a7f3d0;
+}
+@media (max-width: 720px) {
+  .stats-grid {
+    grid-template-columns: 1fr;
+  }
+}
+.stat-label {
+  color: var(--muted);
+  font-size: 0.82rem;
+}
+.stat-meta {
+  color: var(--muted);
+  font-size: 0.75rem;
+}
+.stat-card strong {
+  font-size: 1.15rem;
+  font-weight: 800;
+}
 .checkbox-field {
   display: flex;
   align-items: center;

@@ -35,9 +35,23 @@ export interface UnitMeterIssueLineResult {
   currentReading: number
   consumption: number
   amount: number
+  unitPrice?: number
   billCreated: boolean
   skipped: boolean
+  wouldSkip?: boolean
   message: string | null
+  meterReadingDate?: string | null
+  uploadedAt?: string | null
+  billingMonth?: string | null
+  billingMonthLabel?: string | null
+  actualStartDate?: string | null
+  actualEndDate?: string | null
+  effectiveStartDate?: string | null
+  effectiveEndDate?: string | null
+  oldReading?: number
+  newReading?: number
+  consumedKw?: number
+  wasAdjusted?: boolean
 }
 
 export interface BuildingMeterIssueResult {
@@ -94,9 +108,8 @@ export async function issueDirectBuildingMeter(payload: DirectBuildingMeterEntry
   return unwrap(res)
 }
 
-export async function importBuildingMeterExcel(params: {
+function appendMeterExcelForm(params: {
   complexId: string
-  /** null / فارغ = كل بنايات المجمع */
   buildingId?: string | null
   serviceTypeName: ServiceTypeName
   file: File
@@ -106,9 +119,33 @@ export async function importBuildingMeterExcel(params: {
   if (params.buildingId) form.append('buildingId', params.buildingId)
   form.append('serviceTypeName', String(params.serviceTypeName))
   form.append('file', params.file)
+  return form
+}
+
+export async function previewBuildingMeterExcel(params: {
+  complexId: string
+  /** null / فارغ = كل بنايات المجمع */
+  buildingId?: string | null
+  serviceTypeName: ServiceTypeName
+  file: File
+}) {
+  const res = await apiClient.post<ApiResponse<ExcelImportResult>>(
+    '/api/BuildingMeterBilling/preview-excel',
+    appendMeterExcelForm(params),
+  )
+  return unwrap(res)
+}
+
+export async function importBuildingMeterExcel(params: {
+  complexId: string
+  /** null / فارغ = كل بنايات المجمع */
+  buildingId?: string | null
+  serviceTypeName: ServiceTypeName
+  file: File
+}) {
   const res = await apiClient.post<ApiResponse<ExcelImportResult>>(
     '/api/BuildingMeterBilling/import-excel',
-    form,
+    appendMeterExcelForm(params),
   )
   return unwrap(res)
 }

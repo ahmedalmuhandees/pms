@@ -242,6 +242,12 @@ const allMenuGroups: MenuGroup[] = [
         ],
       },
       {
+        path: '/revenues',
+        label: 'الإيرادات',
+        icon: 'pi pi-money-bill',
+        pageKey: 'revenues',
+      },
+      {
         path: '/general-reports',
         label: 'التقارير العامة',
         icon: 'pi pi-chart-pie',

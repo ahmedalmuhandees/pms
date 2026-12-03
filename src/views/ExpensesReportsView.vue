@@ -22,6 +22,7 @@ import { resolveMediaUrl } from '@/utils/media'
 import { printExpenseReceipt } from '@/utils/expensePrint'
 import PageHeader from '@/components/PageHeader.vue'
 import FilterBar from '@/components/FilterBar.vue'
+import PeriodStatsPanel, { type PeriodStatCard } from '@/components/PeriodStatsPanel.vue'
 import { useAuthStore } from '@/stores/auth'
 import { sortByTableMode, type TableSortMode } from '@/utils/tableSort'
 import type { Expense } from '@/api/expenses'
@@ -55,11 +56,6 @@ const complexOptions = computed(() =>
 const categoryOptions = computed(() =>
   categories.value.map((c) => ({ label: c.name, value: c.id })),
 )
-const yearOptions = computed(() => {
-  const y = new Date().getFullYear()
-  return Array.from({ length: 6 }, (_, i) => ({ value: y - i, label: String(y - i) }))
-})
-
 const kpis = computed(() => report.value?.kpis)
 const summaries = computed(() => report.value?.categorySummaries ?? [])
 const allRows = computed(() =>
@@ -69,6 +65,36 @@ const allRows = computed(() =>
     'date',
   ]),
 )
+
+const periodLabel = computed(() => {
+  const monthName = filters.month
+    ? monthOptions.find((m) => m.value === filters.month)?.label
+    : null
+  if (monthName && filters.year) return `${monthName} ${filters.year}`
+  if (filters.year) return `سنة ${filters.year}`
+  if (monthName) return monthName
+  if (filters.fromDate || filters.toDate) return 'نطاق تاريخ مخصص'
+  return 'كل الفترات'
+})
+
+const statsCards = computed<PeriodStatCard[]>(() => [
+  {
+    label: `إجمالي المصاريف — ${periodLabel.value}`,
+    value: formatMoney(kpis.value?.totalAmount ?? 0),
+    meta: periodLabel.value,
+  },
+  {
+    label: `أعلى بند صرف — ${periodLabel.value}`,
+    value: kpis.value?.topCategoryName || '—',
+    meta: formatMoney(kpis.value?.topCategoryAmount ?? 0),
+  },
+  {
+    label: `عدد العمليات — ${periodLabel.value}`,
+    value: String(kpis.value?.operationsCount ?? 0),
+    meta: 'مستندات الفترة',
+    variant: 'warn',
+  },
+])
 
 /** عند اختيار كارد: عرض صفحة تفصيل لهذا المصروف */
 const selectedCategory = ref<{ id: string; name: string } | null>(null)
@@ -103,7 +129,6 @@ const activeFiltersCount = computed(() => {
   if (filters.categoryId) n++
   if (filters.payee.trim()) n++
   if (filters.fromDate || filters.toDate) n++
-  if (filters.month || filters.year) n++
   return n
 })
 
@@ -118,14 +143,15 @@ async function loadCategories(complexId: string | null) {
 async function loadReport() {
   loading.value = true
   try {
+    const useDateRange = !!(filters.fromDate || filters.toDate)
     report.value = await getExpenseReport({
       complexId: filters.complexId || undefined,
       categoryId: filters.categoryId || undefined,
       payee: filters.payee.trim() || undefined,
-      fromDate: filters.fromDate ? filters.fromDate.toISOString() : undefined,
-      toDate: filters.toDate ? filters.toDate.toISOString() : undefined,
-      month: filters.fromDate || filters.toDate ? undefined : filters.month,
-      year: filters.fromDate || filters.toDate ? undefined : filters.year,
+      fromDate: useDateRange && filters.fromDate ? filters.fromDate.toISOString() : undefined,
+      toDate: useDateRange && filters.toDate ? filters.toDate.toISOString() : undefined,
+      month: useDateRange ? undefined : (filters.month ?? undefined),
+      year: useDateRange ? undefined : (filters.year ?? undefined),
       search: search.value.trim() || undefined,
     })
   } catch (error) {
@@ -133,6 +159,17 @@ async function loadReport() {
   } finally {
     loading.value = false
   }
+}
+
+function applyPeriodFilters() {
+  // مربعات الشهر/السنة تلغي نطاق التاريخ حتى تُطبَّق الفترة المختارة
+  filters.fromDate = null
+  filters.toDate = null
+  draft.fromDate = null
+  draft.toDate = null
+  draft.month = filters.month
+  draft.year = filters.year
+  void loadReport()
 }
 
 function openFilters() {
@@ -310,6 +347,13 @@ onMounted(async () => {
       </template>
     </PageHeader>
 
+    <PeriodStatsPanel
+      v-model:month="filters.month"
+      v-model:year="filters.year"
+      :cards="statsCards"
+      @change="applyPeriodFilters"
+    />
+
     <div class="data-panel" style="margin-bottom: 1rem">
       <FilterBar
         v-model:search="search"
@@ -320,22 +364,6 @@ onMounted(async () => {
     </div>
 
     <template v-if="!selectedCategory">
-      <div class="stats-grid">
-        <div class="stat-card">
-          <span class="stat-label">إجمالي المصاريف الكلية</span>
-          <strong>{{ formatMoney(kpis?.totalAmount ?? 0) }}</strong>
-        </div>
-        <div class="stat-card">
-          <span class="stat-label">أعلى بنود الصرف</span>
-          <strong>{{ kpis?.topCategoryName || '—' }}</strong>
-          <small>{{ formatMoney(kpis?.topCategoryAmount ?? 0) }}</small>
-        </div>
-        <div class="stat-card">
-          <span class="stat-label">عدد العمليات / المستندات</span>
-          <strong>{{ kpis?.operationsCount ?? 0 }}</strong>
-        </div>
-      </div>
-
       <section class="category-cards">
         <button
           v-for="item in summaries"
@@ -468,28 +496,7 @@ onMounted(async () => {
           <label>إلى تاريخ</label>
           <DatePicker v-model="draft.toDate" date-format="yy-mm-dd" show-icon show-clear append-to="body" class="w-full" />
         </div>
-        <div class="field">
-          <label>الشهر (إن لم يُحدد نطاق تاريخ)</label>
-          <Select
-            v-model="draft.month"
-            :options="monthOptions"
-            option-label="label"
-            option-value="value"
-            show-clear
-            append-to="body"
-          />
-        </div>
-        <div class="field">
-          <label>السنة</label>
-          <Select
-            v-model="draft.year"
-            :options="yearOptions"
-            option-label="label"
-            option-value="value"
-            show-clear
-            append-to="body"
-          />
-        </div>
+        <small class="dialog-hint">الشهر والسنة يُختاران من مربعات الفترة أعلى الصفحة. تحديد نطاق تاريخ هنا يتجاوزهما.</small>
       </div>
       <template #footer>
         <div class="dialog-actions">
@@ -502,6 +509,12 @@ onMounted(async () => {
 </template>
 
 <style scoped>
+.dialog-hint {
+  display: block;
+  color: var(--muted);
+  font-size: 0.8rem;
+  line-height: 1.45;
+}
 .stats-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
